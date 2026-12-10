@@ -49,6 +49,11 @@ legend{font-size:13px;color:var(--mute);padding:0 0 4px}
 .chk{flex-direction:row;align-items:center;gap:10px;color:var(--fg);font-size:15px;min-height:34px}
 .chk input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
 .warn{color:var(--bad);font-size:13px;font-weight:600;margin:0}
+textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px;width:100%;resize:vertical}
+input[type=file]{height:auto}
+#shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+#shots figure{margin:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
+#shots img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px}
 #msg{color:var(--bad);font-size:13px;margin:0;min-height:1em}
 body{margin:0}[hidden]{display:none!important}
 </style>
@@ -111,16 +116,30 @@ body{margin:0}[hidden]{display:none!important}
   <p class="mute">486 is only a starting value. Use the number your school requires.</p>
 </section>
 <section>
+  <h2>Documentation</h2>
+  <label>Day<select id="day"></select></label>
+  <label>Description (made from your checklist, you can edit it)<textarea id="desc" rows="3" maxlength="600" placeholder="Tick what you did to get a 2-sentence description."></textarea></label>
+  <label>Add photos<input type="file" id="addPhoto" accept="image/*" multiple disabled></label>
+  <div id="shots"></div>
+  <label>Your journal form (.docx)<input type="file" id="form" accept=".docx" disabled></label>
+  <p class="mute" id="formName"></p>
+  <label id="weekWrap" hidden>Week to download<select id="week2"></select></label>
+  <button type="button" class="main" id="export" disabled>Download for Google Docs</button>
+  <p class="mute">Upload the file to Google Drive, then open it with Google Docs.</p>
+  <p class="warn" id="docMsg" role="alert"></p>
+</section>
+<section>
   <div class="row"><h2>Time record</h2><button id="csv" hidden>Download CSV</button></div>
   <ul id="list"></ul>
   <p class="mute" id="empty">Your logged days will appear here.</p>
   <p class="mute" id="where"></p>
 </section>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 (()=>{
 const $=id=>document.getElementById(id);
-let entries=[],cfg={req:486,week:5},store,editing=null,armed=null,live=null,busy=false,dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}};
+let entries=[],cfg={req:486,week:5},store,editing=null,armed=null,live=null,busy=false,dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:'text/csv'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}};
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const mins=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
 const worked=e=>{let m=mins(e.tout)-mins(e.tin);if(m<0)m+=1440;return m-e.brk};
@@ -182,6 +201,7 @@ function render(){
   $('missing').textContent=`Photo reminder: ${no.length} logged ${no.length>1?'days have':'day has'} no photo yet (${no.slice(-3).map(nice).join('; ')}${no.length>3?'; and earlier':''}). After taking one, tap Edit on that day and tick the photo box.`;
   $('empty').hidden=entries.length>0;
   $('csv').hidden=!(dl&&entries.length);
+  renderDocs();
 }
 const tasks=()=>[...document.querySelectorAll('[name=task]')];
 const tip=()=>{$('photoTip').hidden=$('photo').checked};
@@ -232,9 +252,219 @@ function local(){
   const K='ojt-hours';let m={};try{m=JSON.parse(localStorage.getItem(K))||{}}catch(_){}
   const flush=()=>{localStorage.setItem(K,JSON.stringify(m));apply(Object.entries(m).map(([id,v])=>({...v,id})))};
   store={put:async(id,v)=>{m[id]=v;flush()},del:async id=>{delete m[id];flush()}};
+  const req=indexedDB.open('ojt-docs',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('m',{keyPath:'id'});
+  req.onsuccess=()=>{const idb=req.result;
+    const load=()=>{const g=idb.transaction('m').objectStore('m').getAll();g.onsuccess=()=>{media=g.result;render()}};
+    const tx=fn=>new Promise((ok,no)=>{const t=idb.transaction('m','readwrite');fn(t.objectStore('m'));t.oncomplete=()=>{load();ok()};t.onerror=t.onabort=()=>no(t.error)});
+    photoStore={put:(id,v)=>tx(o=>o.put({...v,id})),del:id=>tx(o=>o.delete(id))};load()};
   $('where').textContent='Saved in this browser only. Clearing browser data will erase it.';
   apply(Object.entries(m).map(([id,v])=>({...v,id})));
 }
+// ---- Documentation: photos, day labels, descriptions, Google Docs export ----
+let media=[],photoStore=null;
+const PHRASE={'Tech Support':'provided tech support','Project: Mobile POS':'worked on the Mobile POS project','Learning':'spent time learning','On-site Maintenance':'did on-site maintenance'};
+const today=()=>iso(new Date());
+const days=()=>[...new Set([...entries.map(e=>e.date),...media.filter(m=>m.kind==='photo').map(m=>m.date)])].sort();
+const label=(d,all)=>`Day ${all.indexOf(d)+1}: ${nice(d)}`;
+const tasksOf=d=>{const mine=entries.filter(e=>e.date===d);
+  const t=mine.flatMap(e=>e.tasks||[]);
+  if(d===today())t.push(...tasks().filter(c=>c.checked).map(c=>c.value));
+  return [...new Set(t)]};
+function describe(d){
+  const t=tasksOf(d).map(x=>PHRASE[x]||x);if(!t.length)return '';
+  const list=t.length<3?t.join(' and '):t.slice(0,-1).join(', ')+', and '+t.at(-1);
+  const m=entries.filter(e=>e.date===d).reduce((a,e)=>a+worked(e),0);
+  return `I ${list}. `+(m?`I rendered ${hm(m)} of OJT while carrying out ${t.length>1?'these activities':'this activity'}.`:`This was part of my OJT duties for the day.`);
+}
+const textFor=d=>media.find(m=>m.id==='desc-'+d)?.text??describe(d);
+function renderDocs(){
+  const all=days(),opts=all.includes(today())?all:[...all,today()].sort(),sel=$('day');
+  const keep=sel.value||today();sel.textContent='';
+  [...opts].reverse().forEach(d=>sel.add(new Option(label(d,opts),d)));
+  sel.value=opts.includes(keep)?keep:today();
+  const d=sel.value;
+  if(document.activeElement!==$('desc'))$('desc').value=textFor(d);
+  const box=$('shots');box.textContent='';
+  media.filter(m=>m.kind==='photo'&&m.date===d).forEach(m=>{
+    const f=document.createElement('figure'),i=document.createElement('img'),c=document.createElement('figcaption'),x=document.createElement('button');
+    i.src=m.data;i.alt='Photo for '+label(d,opts);c.textContent='Day '+(opts.indexOf(d)+1);x.type='button';x.textContent='Remove';
+    x.onclick=()=>{if(x.textContent==='Remove'){x.textContent='Confirm';return}run(()=>photoStore.del(m.id))};
+    f.append(i,c,x);box.append(f)});
+  $('addPhoto').disabled=!photoStore;
+  $('export').disabled=!(dl&&all.length);
+  renderForm();
+}
+async function shrink(file){
+  const url=URL.createObjectURL(file),img=new Image();img.src=url;
+  try{await img.decode()}finally{URL.revokeObjectURL(url)}
+  for(let max=1000;;max*=.8){
+    const k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');
+    c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+    const data=c.toDataURL('image/jpeg',.75);
+    if(data.length<200000)return{data,w:c.width,h:c.height};
+  }
+}
+$('addPhoto').onchange=async()=>{
+  const d=$('day').value,files=[...$('addPhoto').files];$('addPhoto').value='';$('docMsg').textContent='';
+  for(const file of files){
+    try{const p=await shrink(file);await photoStore.put('p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),{kind:'photo',date:d,...p})}
+    catch(_){$('docMsg').textContent=`${file.name} was not added. Use a JPG or PNG photo, and check your storage and connection.`;return}
+  }
+  for(const e of entries.filter(e=>e.date===d&&!e.photo)){const{id,...v}=e;await run(()=>store.put(id,{...v,photo:true}))}
+};
+$('day').onchange=()=>{$('desc').blur();renderDocs()};
+$('desc').onchange=()=>{const d=$('day').value,t=$('desc').value.trim();
+  run(()=>t&&t!==describe(d)?photoStore.put('desc-'+d,{kind:'desc',date:d,text:t}):photoStore.del('desc-'+d))};
+document.querySelectorAll('[name=task]').forEach(c=>c.addEventListener('change',renderDocs));
+function zip(files){
+  const table=[...Array(256)].map((_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
+  const crc=b=>{let c=~0;for(const x of b)c=table[(c^x)&255]^(c>>>8);return(~c)>>>0};
+  const le=(...f)=>new Uint8Array(f.flatMap(([v,n])=>[...Array(n)].map((_,i)=>(v>>>8*i)&255)));
+  const out=[],dir=[];let at=0;
+  for(const[name,body]of files){
+    const n=new TextEncoder().encode(name),b=typeof body==='string'?new TextEncoder().encode(body):body;
+    const meta=[[20,2],[0,2],[0,2],[0,2],[33,2],[crc(b),4],[b.length,4],[b.length,4],[n.length,2],[0,2]];
+    out.push(le([0x04034b50,4],...meta),n,b);
+    dir.push(le([0x02014b50,4],[20,2],...meta,[0,2],[0,2],[0,2],[0,4],[at,4]),n);
+    at+=30+n.length+b.length;
+  }
+  const size=dir.reduce((a,x)=>a+x.length,0);
+  return new Blob([...out,...dir,le([0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[at,4],[0,2])],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+}
+function makeDocx(){
+  const all=days(),pics=[],ns='http://schemas.openxmlformats.org/';
+  const x=s=>String(s).replace(/[\x00-\x08\x0b-\x1f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const para=(t,style)=>`<w:p>${style?`<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`:''}<w:r><w:t xml:space="preserve">${x(t)}</w:t></w:r></w:p>`;
+  const image=m=>{pics.push(m);const n=pics.length,k=Math.min(4572000/m.w,3657600/m.h),cx=Math.round(m.w*k),cy=Math.round(m.h*k);
+    return `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Photo ${n}"/><a:graphic><a:graphicData uri="${ns}drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="photo${n}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`};
+  let body=para('OJT Documentation','Title');
+  for(const d of all){
+    body+=para(label(d,all),'Heading1');
+    const t=tasksOf(d),text=textFor(d);
+    if(t.length)body+=para('Activities: '+t.join(', '));
+    if(text)body+=para(text);
+    media.filter(m=>m.kind==='photo'&&m.date===d).forEach(m=>body+=image(m)+para(`Day ${all.indexOf(d)+1} photo`));
+  }
+  const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const style=(id,name,sz)=>`<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="${sz}"/></w:rPr></w:style>`;
+  const rel=(id,type,target)=>`<Relationship Id="${id}" Type="${ns}officeDocument/2006/relationships/${type}" Target="${target}"/>`;
+  const rels=r=>`${head}<Relationships xmlns="${ns}package/2006/relationships">${r}</Relationships>`;
+  const main='application/vnd.openxmlformats-officedocument.wordprocessingml.';
+  return zip([
+    ['[Content_Types].xml',`${head}<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="${main}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${main}styles+xml"/></Types>`],
+    ['_rels/.rels',rels(rel('r1','officeDocument','word/document.xml'))],
+    ['word/_rels/document.xml.rels',rels(rel('st','styles','styles.xml')+pics.map((_,i)=>rel('img'+(i+1),'image',`media/photo${i+1}.jpg`)).join(''))],
+    ['word/styles.xml',`${head}<w:styles xmlns:w="${ns}wordprocessingml/2006/main">${style('Title','Title',40)}${style('Heading1','heading 1',28)}</w:styles>`],
+    ['word/document.xml',`${head}<w:document xmlns:w="${ns}wordprocessingml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships" xmlns:wp="${ns}drawingml/2006/wordprocessingDrawing" xmlns:a="${ns}drawingml/2006/main" xmlns:pic="${ns}drawingml/2006/picture"><w:body>${body}</w:body></w:document>`],
+    ...pics.map((m,i)=>[`word/media/photo${i+1}.jpg`,Uint8Array.from(atob(m.data.split(',')[1]),c=>c.charCodeAt(0))])
+  ]);
+}
+$('export').onclick=async()=>{$('docMsg').textContent='';
+  try{const f=formFile();await dl.save(f?await fillForm(f,$('week2').value):{filename:'ojt-documentation.docx',data:makeDocx()})}
+  catch(e){if(e?.code!=='declined')$('docMsg').textContent='The file was not downloaded. Check your connection and try again.'}};
+// ---- Fill the user's own weekly journal form ----
+const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+function formFile(){
+  const parts=media.filter(m=>m.kind==='tpl');if(!parts.length)return null;
+  const v=Math.max(...parts.map(p=>p.v)),mine=parts.filter(p=>p.v===v).sort((a,b)=>a.i-b.i);
+  return mine.length===mine[0].n?{name:mine[0].name,data:mine.map(p=>p.data).join('')}:null;
+}
+const monday=d=>{const x=new Date(d+'T00:00');x.setDate(x.getDate()-(x.getDay()+6)%7);return iso(x)};
+const weeks=()=>[...new Set(days().map(monday))];
+function renderForm(){
+  const f=formFile(),all=weeks(),sel=$('week2'),keep=sel.value;sel.textContent='';
+  all.forEach((w,i)=>sel.add(new Option(`Week ${i+1} (from ${nice(w)})`,w)));
+  sel.value=all.includes(keep)?keep:all.at(-1)||'';
+  $('weekWrap').hidden=!f;
+  $('formName').textContent=f?'Saved form: '+f.name:'No form loaded. The download uses a plain layout.';
+  $('export').textContent=f?'Download weekly journal':'Download for Google Docs';
+  $('form').disabled=!photoStore;
+}
+const kids=(el,n)=>[...el.children].filter(c=>c.localName===n);
+const text=el=>[...el.getElementsByTagNameNS(W,'t')].map(t=>t.textContent).join('');
+function findTables(doc){
+  const t=[...doc.getElementsByTagNameNS(W,'tbl')];
+  const log=t.find(x=>/Time-?\s?In/i.test(text(x))),shots=t.find(x=>/Day\s*1/.test(text(x))&&x!==log);
+  if(!log||!shots||kids(log,'tr').length<3)throw new Error('form');
+  return{log,shots};
+}
+function write(doc,cell,value,center){
+  const ps=kids(cell,'p');ps.slice(1).forEach(p=>p.remove());
+  const p=ps[0]||cell.appendChild(doc.createElementNS(W,'w:p'));
+  [...p.children].filter(c=>c.localName!=='pPr').forEach(c=>c.remove());
+  const el=(parent,n,v)=>{const e=parent.appendChild(doc.createElementNS(W,'w:'+n));if(v!==undefined)e.setAttributeNS(W,'w:val',v);return e};
+  const r=el(p,'r'),pr=el(r,'rPr');
+  const font=[...doc.getElementsByTagNameNS(W,'tbl')[0].getElementsByTagNameNS(W,'rFonts')].find(f=>f.parentNode.parentNode.localName==='r');
+  if(font)pr.appendChild(font.cloneNode(true));el(pr,'sz','18');el(pr,'szCs','18');
+  const t=el(r,'t');t.textContent=value;t.setAttribute('xml:space','preserve');
+  {const q=kids(p,'pPr')[0]||p.insertBefore(doc.createElementNS(W,'w:pPr'),p.firstChild);
+    kids(q,'spacing').forEach(x=>x.remove());const sp=doc.createElementNS(W,'w:spacing');
+    for(const[k,v]of[['before','0'],['after','0'],['line','240'],['lineRule','auto']])sp.setAttributeNS(W,'w:'+k,v);
+    q.insertBefore(sp,[...q.children].find(c=>['ind','jc','rPr'].includes(c.localName))||null)}
+  if(center){const pp=kids(p,'pPr')[0]||p.insertBefore(doc.createElementNS(W,'w:pPr'),p.firstChild);
+    kids(pp,'jc').forEach(j=>j.remove());const jc=doc.createElementNS(W,'w:jc');jc.setAttributeNS(W,'w:val','center');
+    pp.insertBefore(jc,kids(pp,'rPr')[0]||null)}
+}
+const clock12=t=>{const[h,m]=t.split(':').map(Number);return `${h%12||12}:${String(m).padStart(2,'0')} ${h<12?'AM':'PM'}`};
+async function fillForm(f,week){
+  if(!window.JSZip)throw new Error('zip');
+  const z=await JSZip.loadAsync(f.data,{base64:true});
+  const doc=new DOMParser().parseFromString(await z.file('word/document.xml').async('string'),'application/xml');
+  const{log,shots}=findTables(doc);
+  const list=days().filter(d=>monday(d)===week),no=weeks().indexOf(week)+1;
+  // attendance rows sit between the heading row and the "Week No" row
+  let rows=kids(log,'tr');const foot=rows.find((r,i)=>i&&/Week\s*No/i.test(text(r)));
+  let body=rows.slice(1,foot?rows.indexOf(foot):rows.length);
+  while(body.length<list.length){const c=body.at(-1).cloneNode(true);log.insertBefore(c,foot||null);body.push(c)}
+  body.forEach((row,i)=>{
+    const d=list[i],mine=entries.filter(e=>e.date===d).sort((a,b)=>a.tin.localeCompare(b.tin));
+    const total=mine.reduce((a,e)=>a+worked(e),0);
+    const values=!d?['','','','','']:[new Date(d+'T00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}),
+      mine.length?clock12(mine[0].tin):'',mine.length?clock12(mine.at(-1).tout):'',mine.length?hm(total):'',
+      textFor(d)||tasksOf(d).join(', ')];
+    kids(row,'tc').forEach((c,j)=>write(doc,c,values[j]||'',j<4));
+  });
+  if(foot){const c=kids(foot,'tc');if(c[1])write(doc,c[1],String(no),true)}
+  // photo spaces: one photo per day
+  let grid=kids(shots,'tr');
+  while(grid.reduce((a,r)=>a+kids(r,'tc').length,0)<list.length){
+    const c=grid.at(-1).cloneNode(true);shots.appendChild(c);
+    let n=grid.reduce((a,r)=>a+kids(r,'tc').length,0);
+    kids(c,'tc').forEach(cell=>write(doc,cell,`Day ${++n}:`,true));grid.push(c);
+  }
+  const cells=grid.flatMap(r=>kids(r,'tc')),rels=[];
+  list.forEach((d,i)=>{
+    const m=media.find(x=>x.kind==='photo'&&x.date===d);if(!m||!cells[i])return;
+    const id='ojtImg'+i,k=Math.min(2468880/m.w,1371600/m.h),cx=Math.round(m.w*k),cy=Math.round(m.h*k),ns='http://schemas.openxmlformats.org/';
+    z.file(`word/media/ojt${i}.jpg`,m.data.split(',')[1],{base64:true});
+    rels.push(`<Relationship Id="${id}" Type="${ns}officeDocument/2006/relationships/image" Target="media/ojt${i}.jpg"/>`);
+    const xml=`<w:p xmlns:w="${W}" xmlns:r="${ns}officeDocument/2006/relationships" xmlns:wp="${ns}drawingml/2006/wordprocessingDrawing" xmlns:a="${ns}drawingml/2006/main" xmlns:pic="${ns}drawingml/2006/picture"><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${900+i}" name="OJT photo ${i+1}"/><a:graphic><a:graphicData uri="${ns}drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${900+i}" name="ojt${i}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+    const p=doc.importNode(new DOMParser().parseFromString(xml,'application/xml').documentElement,true);
+    const first=kids(cells[i],'p')[0];cells[i].insertBefore(p,first?first.nextSibling:null);
+  });
+  z.file('word/document.xml',new XMLSerializer().serializeToString(doc));
+  const rp='word/_rels/document.xml.rels';
+  z.file(rp,(await z.file(rp).async('string')).replace('</Relationships>',rels.join('')+'</Relationships>'));
+  const tp='[Content_Types].xml';let types=await z.file(tp).async('string');
+  if(!/Extension="jpg"/i.test(types))z.file(tp,types.replace('</Types>','<Default Extension="jpg" ContentType="image/jpeg"/></Types>'));
+  const wk='Wk'+String(no).padStart(2,'0');
+  const name=/Wk\d+/i.test(f.name)?f.name.replace(/Wk\d+/i,wk).replace(/_fixed(?=\.docx$)/i,''):`OJT_${wk}_Weekly_Journal.docx`;
+  return{filename:name,data:await z.generateAsync({type:'blob',compression:'DEFLATE'})};
+}
+$('form').onchange=async()=>{
+  const file=$('form').files[0];$('form').value='';$('docMsg').textContent='';if(!file)return;
+  try{
+    if(file.size>2e6)throw new Error('big');
+    const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(file)});
+    const data=url.split(',')[1],z=await JSZip.loadAsync(data,{base64:true});
+    findTables(new DOMParser().parseFromString(await z.file('word/document.xml').async('string'),'application/xml'));
+    const old=media.filter(m=>m.kind==='tpl').map(m=>m.id),v=Date.now(),size=180000,n=Math.ceil(data.length/size);
+    for(let i=0;i<n;i++)await photoStore.put(`tpl-${v}-${i}`,{kind:'tpl',v,i,n,name:file.name,data:data.slice(i*size,(i+1)*size)});
+    for(const id of old)await photoStore.del(id);
+  }catch(e){$('docMsg').textContent=e.message==='big'?'That file is over 2 MB. Save a blank copy of the form and try again.':'That form was not loaded. Choose your weekly journal .docx file.'}
+};
 function start(){reset();local()}
 start();
 })();
