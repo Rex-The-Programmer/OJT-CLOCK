@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OJT Hours Counter</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* layout: one column; hours-left readout with ruler, then log form, then record */
+:root{--bg:#eef2f6;--card:#fff;--fg:#152033;--mute:#5a667a;--line:#d3dbe5;--accent:#1d4ed8;--on:#fff;--bad:#b42318;--d:'Space Grotesk',system-ui,sans-serif;--b:Inter,system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1521;--card:#18202f;--fg:#e8edf6;--mute:#9aa6bb;--line:#2c374a;--accent:#7aa2ff;--on:#0b1220;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1521;--card:#18202f;--fg:#e8edf6;--mute:#9aa6bb;--line:#2c374a;--accent:#7aa2ff;--on:#0b1220;--bad:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--b);padding-block:24px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:640px;margin:auto;display:flex;flex-direction:column;gap:16px}
+h1,h2{font-family:var(--d);margin:0}h1{font-size:22px}h2{font-size:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.big{font:700 clamp(48px,15vw,76px)/1 var(--d);font-variant-numeric:tabular-nums}
+.mute{color:var(--mute);font-size:13px;margin:0}
+.ruler{height:18px;border:1px solid var(--line);border-radius:3px;position:relative;overflow:hidden}
+.ruler i{position:absolute;inset:0 auto 0 0;width:0;background:var(--accent)}
+.ruler::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--mute) calc(10% - 1px) 10%);opacity:.35}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute);min-width:0}
+input,select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px;width:100%;min-width:0;height:40px}
+button{font:600 14px var(--b);border-radius:6px;border:1px solid var(--line);background:none;color:var(--fg);padding:9px 14px;cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;border-top:1px solid var(--line);padding:10px 0}
+li div{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+li strong{font:700 17px var(--d);font-variant-numeric:tabular-nums}
+li button{padding:4px 10px;font-weight:500}
+fieldset{grid-column:1/-1;border:0;margin:0;padding:0;min-width:0}
+legend{font-size:13px;color:var(--mute);padding:0 0 4px}
+.chk{flex-direction:row;align-items:center;gap:10px;color:var(--fg);font-size:15px;min-height:34px}
+.chk input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
+.warn{color:var(--bad);font-size:13px;font-weight:600;margin:0}
+#msg{color:var(--bad);font-size:13px;margin:0;min-height:1em}
+body{margin:0}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>OJT Hours Counter</h1>
+<section aria-live="polite">
+  <p class="mute">Hours left</p>
+  <div class="big" id="left">–</div>
+  <div class="ruler"><i id="bar"></i></div>
+  <p id="sum">Loading your log…</p>
+  <p class="warn" id="missing" hidden></p>
+  <p class="mute" id="eta"></p>
+</section>
+<section>
+  <h2 id="formTitle">Log a duty day</h2>
+  <form id="f" class="grid" novalidate>
+    <label>Date<input type="date" id="date"></label>
+    <label>Time in<input type="time" id="tin" value="08:00"></label>
+    <label>Time out<input type="time" id="tout" value="17:00"></label>
+    <label>Break (minutes)<input type="number" id="brk" min="0" step="5" value="60" inputmode="numeric"></label>
+    <fieldset><legend>What did you do that day?</legend><label class="chk"><input type="checkbox" name="task" value="Tech Support">Tech Support</label><label class="chk"><input type="checkbox" name="task" value="Project: Mobile POS">Project: Mobile POS</label><label class="chk"><input type="checkbox" name="task" value="Learning">Learning</label><label class="chk"><input type="checkbox" name="task" value="On-site Maintenance">On-site Maintenance</label></fieldset>
+    <fieldset><legend>Photo</legend><label class="chk"><input type="checkbox" id="photo">I took a photo for this day</label>
+    <p class="warn" id="photoTip">Reminder: take a photo of your duty day.</p></fieldset>
+    <div class="row" style="grid-column:1/-1;justify-content:flex-start">
+      <button class="main" id="save" disabled>Add hours</button>
+      <button type="button" id="cancel" hidden>Cancel edit</button>
+    </div>
+  </form>
+  <p id="msg" role="alert"></p>
+</section>
+<section>
+  <h2>Your requirement</h2>
+  <div class="grid">
+    <label>Required hours<input type="number" id="req" min="1" value="486" disabled></label>
+    <label>Duty days<select id="week" disabled><option value="5">Mon to Fri</option><option value="6">Mon to Sat</option></select></label>
+  </div>
+  <p class="mute">486 is only a starting value. Use the number your school requires.</p>
+</section>
+<section>
+  <div class="row"><h2>Time record</h2><button id="csv" hidden>Download CSV</button></div>
+  <ul id="list"></ul>
+  <p class="mute" id="empty">Your logged days will appear here.</p>
+  <p class="mute" id="where"></p>
+  <button type="button" id="import" hidden>Import browser-saved days</button>
+</section>
+</main>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+let entries=[],cfg={req:486,week:5},store,editing=null,armed=null,dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}};
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const mins=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
+const worked=e=>{let m=mins(e.tout)-mins(e.tin);if(m<0)m+=1440;return m-e.brk};
+const hm=m=>{const h=Math.floor(m/60),r=Math.round(m%60);return r?`${h}h ${r}m`:`${h}h`};
+const nice=s=>new Date(s+'T00:00').toLocaleDateString('en-PH',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+function finish(left,avg){
+  let n=Math.ceil(left/avg);const d=new Date();
+  const logged=entries.some(e=>e.date===iso(d));
+  if(!logged&&duty(d))n--;
+  while(n>0){d.setDate(d.getDate()+1);if(duty(d))n--}
+  return d;
+}
+const duty=d=>d.getDay()!==0&&(cfg.week===6||d.getDay()!==6);
+function render(){
+  const total=entries.reduce((a,e)=>a+worked(e),0),need=cfg.req*60,left=Math.max(0,need-total);
+  const pct=Math.min(100,total/need*100);
+  $('left').textContent=hm(left);
+  $('bar').style.width=pct+'%';
+  $('sum').textContent=`${hm(total)} of ${cfg.req}h rendered (${Math.floor(pct)}%)`;
+  const days=new Set(entries.map(e=>e.date)).size;
+  $('eta').textContent=!days?'Log your first day to see an estimated finish date.'
+    :!left?'You have completed your required hours.'
+    :`Estimated finish: ${nice(iso(finish(left,total/days)))}, at ${hm(total/days)} per duty day. Holidays and absences are not counted.`;
+  if(document.activeElement!==$('req'))$('req').value=cfg.req;
+  $('week').value=cfg.week;
+  const ul=$('list');ul.textContent='';
+  [...entries].sort((a,b)=>(b.date+b.tin).localeCompare(a.date+a.tin)).forEach(e=>{
+    const li=document.createElement('li'),div=document.createElement('div'),s=document.createElement('strong');
+    const a=document.createElement('span');a.textContent=nice(e.date);
+    const p=document.createElement('p');p.className='mute';p.textContent=`${e.tin} to ${e.tout}, ${e.brk} min break`;
+    div.append(a,p);
+    const did=[...(e.tasks||[]),e.note].filter(Boolean).join(', ');
+    if(did){const t=document.createElement('p');t.className='mute';t.textContent=did;div.append(t)}
+    if(e.photo!==undefined){const ph=document.createElement('p');ph.className=e.photo?'mute':'warn';ph.textContent=e.photo?'Photo taken':'No photo yet';div.append(ph)}s.textContent=hm(worked(e));
+    const ed=document.createElement('button');ed.textContent='Edit';ed.onclick=()=>edit(e);
+    const rm=document.createElement('button');rm.textContent=armed===e.id?'Confirm delete':'Delete';
+    rm.onclick=async()=>{if(armed!==e.id){armed=e.id;render();return}armed=null;if(editing===e.id)reset();await run(()=>store.del(e.id))};
+    const act=document.createElement('span');act.append(ed,' ',rm);li.append(div,s,act);ul.append(li);
+  });
+  const no=entries.filter(e=>e.photo===false).map(e=>e.date).sort();
+  $('missing').hidden=!no.length;
+  $('missing').textContent=`Photo reminder: ${no.length} logged ${no.length>1?'days have':'day has'} no photo yet (${no.slice(-3).map(nice).join('; ')}${no.length>3?'; and earlier':''}). After taking one, tap Edit on that day and tick the photo box.`;
+  $('empty').hidden=entries.length>0;
+  $('csv').hidden=!(dl&&entries.length);
+}
+const tasks=()=>[...document.querySelectorAll('[name=task]')];
+const tip=()=>{$('photoTip').hidden=$('photo').checked};
+function edit(e){editing=e.id;for(const k of ['date','tin','tout','brk'])$(k).value=e[k];
+  tasks().forEach(c=>c.checked=(e.tasks||[]).includes(c.value));$('photo').checked=!!e.photo;tip();
+  $('formTitle').textContent='Edit duty day';$('save').textContent='Save changes';$('cancel').hidden=false;$('msg').textContent='';$('f').scrollIntoView({block:'center'})}
+function reset(){editing=null;$('date').value=iso(new Date());tasks().forEach(c=>c.checked=false);$('photo').checked=false;tip();
+  $('formTitle').textContent='Log a duty day';$('save').textContent='Add hours';$('cancel').hidden=true}
+async function run(fn){try{$('msg').textContent='';await fn();return true}catch(err){$('msg').textContent=err.message||'That change was not saved. Check your connection and try again.';return false}}
+$('cancel').onclick=reset;
+$('photo').onchange=tip;
+$('f').onsubmit=async ev=>{ev.preventDefault();if(!store)return;
+  const e={date:$('date').value,tin:$('tin').value,tout:$('tout').value,brk:Number($('brk').value)||0,tasks:tasks().filter(c=>c.checked).map(c=>c.value),photo:$('photo').checked};
+  const old=entries.find(x=>x.id===editing);if(old?.note)e.note=old.note;
+  if(!e.date||!e.tin||!e.tout){$('msg').textContent='Fill in the date, time in and time out.';return}
+  if(e.brk<0||worked(e)<=0){$('msg').textContent='Time worked must be more than zero. Check your times and break.';return}
+  if(entries.some(x=>x.id!==editing&&x.date===e.date&&x.tin===e.tin)){$('msg').textContent='You already logged this date and time in.';return}
+  const id=editing||'e'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  $('save').disabled=true;if(await run(()=>store.put(id,e)))reset();$('save').disabled=false;
+};
+const saveCfg=()=>{const r=Number($('req').value);if(!(r>0)){$('req').value=cfg.req;return}
+  const next={req:r,week:Number($('week').value)};run(()=>store.put('settings',next))};
+$('req').onchange=saveCfg;$('week').onchange=saveCfg;
+$('csv').onclick=async()=>{
+  const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+  const rows=[['Date','Time in','Time out','Break (min)','Hours','Tasks','Photo','Note'],...[...entries].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>[e.date,e.tin,e.tout,e.brk,(worked(e)/60).toFixed(2),(e.tasks||[]).join('; '),e.photo?'Yes':'No',e.note||''])];
+  try{await dl.save({filename:'ojt-time-record.csv',data:rows.map(r=>r.map(q).join(',')).join('\n')})}catch(_){}
+};
+function apply(docs){cfg={req:486,week:5,...docs.find(d=>d.id==='settings')};entries=docs.filter(d=>d.id!=='settings');
+  for(const k of ['save','req','week'])$(k).disabled=false;render()}
+function local(){
+  const K='ojt-hours';let m={};try{m=JSON.parse(localStorage.getItem(K))||{}}catch(_){}
+  const flush=()=>{localStorage.setItem(K,JSON.stringify(m));apply(Object.entries(m).map(([id,v])=>({...v,id})))};
+  store={put:async(id,v)=>{m[id]=v;flush()},del:async id=>{delete m[id];flush()}};
+  $('where').textContent='Saved in this browser only. Clearing browser data will erase it.';
+  apply(Object.entries(m).map(([id,v])=>({...v,id})));
+}
+async function server(){
+  let localRecords=[];
+  const request=async(method,id,value)=>{
+    const response=await fetch('/api/records',{method,headers:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify({id,value})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||'Could not connect to the shared record.');
+    return result;
+  };
+  const savedLocalRecords=()=>{
+    try{
+      const saved=JSON.parse(localStorage.getItem('ojt-hours')||'{}');
+      return Object.entries(saved).filter(([id,value])=>/^(settings|e[a-z0-9]+)$/.test(id)&&value&&typeof value==='object'&&!Array.isArray(value));
+    }catch(_){return []}
+  };
+  const refresh=async()=>{
+    const result=await request('GET');
+    apply(result.records);
+    $('where').textContent='Saved to a shared online record. Anyone with this site link can view and edit it.';
+    localRecords=result.records.length?[]:savedLocalRecords();
+    $('import').hidden=!localRecords.length;
+    if(localRecords.length)$('where').textContent+=' Browser-saved days are available to import below.';
+  };
+  store={put:async(id,value)=>{await request('PUT',id,value);await refresh()},del:async id=>{await request('DELETE',id);await refresh()}};
+  $('import').onclick=async()=>{
+    if(!localRecords.length||!confirm('Import these browser-saved days into the shared online record? Anyone with this site link will be able to view and edit them.'))return;
+    $('import').disabled=true;
+    const imported=await run(async()=>{
+      for(const [id,value] of localRecords)await request('PUT',id,value);
+      await refresh();
+      localStorage.removeItem('ojt-hours');
+    });
+    $('import').disabled=false;
+    if(imported)$('msg').textContent='Browser-saved days were imported.';
+  };
+  try{await refresh()}catch(err){$('where').textContent=err.message;$('msg').textContent='The shared record could not be loaded. Configure the Vercel database and try again.'}
+}
+function start(){reset();if(location.protocol==='file:')local();else server()}
+start();
+})();
+</script>
+</body>
+</html>
