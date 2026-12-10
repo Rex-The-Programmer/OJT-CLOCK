@@ -6,8 +6,8 @@ If the new deployment finds days saved by the old browser-only version and the o
 
 ## Deploy to Vercel
 
-1. Create an Upstash Redis database from the Vercel Marketplace and connect it to this Vercel project.
-2. Ensure the project has `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` set for the deployment environment.
+1. Add Upstash for Redis from the Vercel Marketplace, create a database on the Free plan, and connect it to this Vercel project. The integration provides `KV_REST_API_URL` and `KV_REST_API_TOKEN` automatically.
+2. Alternatively, configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` manually for the deployment environment.
 3. Import this repository into Vercel and deploy. Vercel serves `index.html` and deploys `api/records.js` as the `/api/records` function.
 4. Open the deployed site and confirm it shows that the record is saved online. If storage is not configured, the page displays the setup error instead of silently saving hours only in the browser.
 
