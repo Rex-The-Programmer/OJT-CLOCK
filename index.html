@@ -7,14 +7,25 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
 /* layout: one column; hours-left readout with ruler, then log form, then record */
-:root{--bg:#eef2f6;--card:#fff;--fg:#152033;--mute:#5a667a;--line:#d3dbe5;--accent:#1d4ed8;--on:#fff;--bad:#b42318;--d:'Space Grotesk',system-ui,sans-serif;--b:Inter,system-ui,sans-serif}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1521;--card:#18202f;--fg:#e8edf6;--mute:#9aa6bb;--line:#2c374a;--accent:#7aa2ff;--on:#0b1220;--bad:#ff8a80;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0f1521;--card:#18202f;--fg:#e8edf6;--mute:#9aa6bb;--line:#2c374a;--accent:#7aa2ff;--on:#0b1220;--bad:#ff8a80;color-scheme:dark}
+:root{--bg:#eef2f6;--card:#fff;--fg:#152033;--mute:#5a667a;--line:#d3dbe5;--accent:#1d4ed8;--on:#fff;--bad:#b42318;--sand:#e0a11b;--d:'Space Grotesk',system-ui,sans-serif;--b:Inter,system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1521;--card:#18202f;--fg:#e8edf6;--mute:#9aa6bb;--line:#2c374a;--accent:#7aa2ff;--on:#0b1220;--bad:#ff8a80;--sand:#f2bd4b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1521;--card:#18202f;--fg:#e8edf6;--mute:#9aa6bb;--line:#2c374a;--accent:#7aa2ff;--on:#0b1220;--bad:#ff8a80;--sand:#f2bd4b;color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font:15px/1.5 var(--b);padding-block:24px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 main{max-width:640px;margin:auto;display:flex;flex-direction:column;gap:16px}
 h1,h2{font-family:var(--d);margin:0}h1{font-size:22px}h2{font-size:16px}
 section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.hero{display:flex;gap:16px;align-items:center}
+.read{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+#glass{width:clamp(96px,30vw,150px);flex:none;transition:transform .7s}
+#glass.flip{transform:rotate(360deg)}
+.sand{fill:var(--sand);transition:y .6s,height .6s}
+.wall{fill:none;stroke:var(--fg);stroke-width:2.5}
+.cap{fill:var(--accent)}
+#stream{stroke:var(--sand);stroke-width:2.5;stroke-dasharray:4 3;display:none}
+.on #stream{display:inline;animation:fall .35s linear infinite}
+@keyframes fall{to{stroke-dashoffset:-7}}
+@media (prefers-reduced-motion:reduce){.on #stream{animation:none}#glass,.sand{transition:none}}
 .big{font:700 clamp(48px,15vw,76px)/1 var(--d);font-variant-numeric:tabular-nums}
 .mute{color:var(--mute);font-size:13px;margin:0}
 .ruler{height:18px;border:1px solid var(--line);border-radius:3px;position:relative;overflow:hidden}
@@ -45,13 +56,34 @@ body{margin:0}[hidden]{display:none!important}
 <body>
 <main>
 <h1>OJT Hours Counter</h1>
-<section aria-live="polite">
+<section>
   <p class="mute">Hours left</p>
   <div class="big" id="left">–</div>
   <div class="ruler"><i id="bar"></i></div>
   <p id="sum">Loading your log…</p>
   <p class="warn" id="missing" hidden></p>
   <p class="mute" id="eta"></p>
+</section>
+<section>
+  <h2>Today's 8 hours</h2>
+  <div class="hero">
+    <svg id="glass" viewBox="0 0 100 150" role="img" aria-label="Hourglass showing your progress">
+      <clipPath id="ct"><path d="M20 12H80C80 45 55 60 53 75H47C45 60 20 45 20 12Z"/></clipPath><clipPath id="cb"><path d="M47 75H53C55 90 80 105 80 138H20C20 105 45 90 47 75Z"/></clipPath>
+      <g clip-path="url(#ct)"><rect id="sandTop" class="sand" x="0" width="100" y="12" height="63"/></g>
+      <g clip-path="url(#cb)"><rect id="sandBot" class="sand" x="0" width="100" y="138" height="0"/></g>
+      <line id="stream" x1="50" x2="50" y1="73" y2="138"/>
+      <path class="wall" d="M20 12H80C80 45 55 60 53 75H47C45 60 20 45 20 12Z"/><path class="wall" d="M47 75H53C55 90 80 105 80 138H20C20 105 45 90 47 75Z"/>
+      <rect class="cap" x="10" y="3" width="80" height="9" rx="3"/><rect class="cap" x="10" y="138" width="80" height="9" rx="3"/>
+    </svg>
+    <div class="read">
+      <p id="today" style="margin:0;font-weight:600"></p>
+      <p class="mute" id="duty">You are off duty.</p>
+      <div class="row">
+        <button type="button" class="main" id="clockIn" disabled>Time In</button>
+        <button type="button" class="main" id="clockOut" disabled>Time Out</button>
+      </div>
+    </div>
+  </div>
 </section>
 <section>
   <h2 id="formTitle">Log a duty day</h2>
@@ -83,13 +115,12 @@ body{margin:0}[hidden]{display:none!important}
   <ul id="list"></ul>
   <p class="mute" id="empty">Your logged days will appear here.</p>
   <p class="mute" id="where"></p>
-  <button type="button" id="import" hidden>Import browser-saved days</button>
 </section>
 </main>
 <script>
 (()=>{
 const $=id=>document.getElementById(id);
-let entries=[],cfg={req:486,week:5},store,editing=null,armed=null,dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}};
+let entries=[],cfg={req:486,week:5},store,editing=null,armed=null,live=null,busy=false,dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}};
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const mins=t=>{const[h,m]=t.split(':').map(Number);return h*60+m};
 const worked=e=>{let m=mins(e.tout)-mins(e.tin);if(m<0)m+=1440;return m-e.brk};
@@ -103,12 +134,29 @@ function finish(left,avg){
   return d;
 }
 const duty=d=>d.getDay()!==0&&(cfg.week===6||d.getDay()!==6);
+const running=()=>{if(!live)return 0;const m=(Date.now()-live.start)/60000;return Math.max(0,m-Math.min(live.brk,Math.max(0,m-240)))};
+const hms=m=>{const t=Math.floor(m*60);return `${Math.floor(t/3600)}h ${String(Math.floor(t/60)%60).padStart(2,'0')}m ${String(t%60).padStart(2,'0')}s`};
+function paint(){
+  const total=entries.reduce((a,e)=>a+worked(e),0)+running(),need=cfg.req*60,left=Math.max(0,need-total);
+  const done=Math.min(1,total/need);
+  const day=iso(live?new Date(live.start):new Date());
+  const today=entries.filter(e=>e.date===day).reduce((a,e)=>a+worked(e),0)+running();
+  const fill=Math.min(1,today/480),h=fill?Math.max(.04,fill)*63:0;
+  $('today').textContent=fill>=1?'Full day done! 8h of 8h':`${hm(Math.floor(today))} of 8h done, ${hm(480-Math.floor(today))} to go`;
+  $('glass').setAttribute('aria-label',$('today').textContent);
+  $('left').textContent=hm(Math.ceil(left));
+  $('bar').style.width=done*100+'%';
+  $('sum').textContent=`${hm(Math.floor(total))} of ${cfg.req}h rendered (${Math.floor(done*100)}%)`;
+  $('sandTop').setAttribute('y',12+h);$('sandTop').setAttribute('height',63-h);
+  $('sandBot').setAttribute('y',138-h);$('sandBot').setAttribute('height',h);
+  $('stream').setAttribute('y2',138-h);
+  $('glass').classList.toggle('on',!!live&&fill<1);
+  $('duty').textContent=live?`Timed in at ${new Date(live.start).toLocaleTimeString('en-PH',{hour:'numeric',minute:'2-digit'})}. On duty for ${hms((Date.now()-live.start)/60000)}`:'You are off duty.';
+  if(!busy){$('clockIn').disabled=!!live;$('clockOut').disabled=!live}
+}
 function render(){
-  const total=entries.reduce((a,e)=>a+worked(e),0),need=cfg.req*60,left=Math.max(0,need-total);
-  const pct=Math.min(100,total/need*100);
-  $('left').textContent=hm(left);
-  $('bar').style.width=pct+'%';
-  $('sum').textContent=`${hm(total)} of ${cfg.req}h rendered (${Math.floor(pct)}%)`;
+  paint();
+  const total=entries.reduce((a,e)=>a+worked(e),0),left=Math.max(0,cfg.req*60-total);
   const days=new Set(entries.map(e=>e.date)).size;
   $('eta').textContent=!days?'Log your first day to see an estimated finish date.'
     :!left?'You have completed your required hours.'
@@ -142,8 +190,24 @@ function edit(e){editing=e.id;for(const k of ['date','tin','tout','brk'])$(k).va
   $('formTitle').textContent='Edit duty day';$('save').textContent='Save changes';$('cancel').hidden=false;$('msg').textContent='';$('f').scrollIntoView({block:'center'})}
 function reset(){editing=null;$('date').value=iso(new Date());tasks().forEach(c=>c.checked=false);$('photo').checked=false;tip();
   $('formTitle').textContent='Log a duty day';$('save').textContent='Add hours';$('cancel').hidden=true}
-async function run(fn){try{$('msg').textContent='';await fn();return true}catch(err){$('msg').textContent=err.message||'That change was not saved. Check your connection and try again.';return false}}
+async function run(fn){try{$('msg').textContent='';await fn();return true}catch(err){$('msg').textContent='That change was not saved. Check your connection and try again.';return false}}
 $('cancel').onclick=reset;
+const clockTime=d=>`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+async function toggle(){
+  const now=new Date();
+  $('glass').classList.toggle('flip');
+  if(!live)return run(()=>store.put('live',{start:now.getTime(),brk:Math.max(0,Number($('brk').value)||0)}));
+  const start=new Date(live.start),mine=!editing;
+  const e={date:iso(start),tin:clockTime(start),tout:clockTime(now),brk:0,
+    tasks:mine?tasks().filter(c=>c.checked).map(c=>c.value):[],photo:mine&&$('photo').checked};
+  const gross=worked(e);
+  if(now-start>=864e5){await run(()=>store.del('live'));$('msg').textContent='That timer ran over 24 hours, so it was not saved. Log the day by hand below.';return}
+  if(gross<1){await run(()=>store.del('live'));$('msg').textContent='Less than a minute on duty, so nothing was saved.';return}
+  e.brk=Math.min(live.brk,Math.max(0,gross-240));
+  if(await run(()=>store.put('e'+live.start.toString(36),e))){await run(()=>store.del('live'));if(mine)reset()}
+}
+$('clockIn').onclick=$('clockOut').onclick=async()=>{busy=true;$('clockIn').disabled=$('clockOut').disabled=true;await toggle();busy=false;paint()};
+setInterval(()=>{if(store)paint()},1000);
 $('photo').onchange=tip;
 $('f').onsubmit=async ev=>{ev.preventDefault();if(!store)return;
   const e={date:$('date').value,tin:$('tin').value,tout:$('tout').value,brk:Number($('brk').value)||0,tasks:tasks().filter(c=>c.checked).map(c=>c.value),photo:$('photo').checked};
@@ -162,7 +226,7 @@ $('csv').onclick=async()=>{
   const rows=[['Date','Time in','Time out','Break (min)','Hours','Tasks','Photo','Note'],...[...entries].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>[e.date,e.tin,e.tout,e.brk,(worked(e)/60).toFixed(2),(e.tasks||[]).join('; '),e.photo?'Yes':'No',e.note||''])];
   try{await dl.save({filename:'ojt-time-record.csv',data:rows.map(r=>r.map(q).join(',')).join('\n')})}catch(_){}
 };
-function apply(docs){cfg={req:486,week:5,...docs.find(d=>d.id==='settings')};entries=docs.filter(d=>d.id!=='settings');
+function apply(docs){cfg={req:486,week:5,...docs.find(d=>d.id==='settings')};live=docs.find(d=>d.id==='live')||null;entries=docs.filter(d=>d.id!=='settings'&&d.id!=='live');
   for(const k of ['save','req','week'])$(k).disabled=false;render()}
 function local(){
   const K='ojt-hours';let m={};try{m=JSON.parse(localStorage.getItem(K))||{}}catch(_){}
@@ -171,43 +235,7 @@ function local(){
   $('where').textContent='Saved in this browser only. Clearing browser data will erase it.';
   apply(Object.entries(m).map(([id,v])=>({...v,id})));
 }
-async function server(){
-  let localRecords=[];
-  const request=async(method,id,value)=>{
-    const response=await fetch('/api/records',{method,headers:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify({id,value})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||'Could not connect to the shared record.');
-    return result;
-  };
-  const savedLocalRecords=()=>{
-    try{
-      const saved=JSON.parse(localStorage.getItem('ojt-hours')||'{}');
-      return Object.entries(saved).filter(([id,value])=>/^(settings|e[a-z0-9]+)$/.test(id)&&value&&typeof value==='object'&&!Array.isArray(value));
-    }catch(_){return []}
-  };
-  const refresh=async()=>{
-    const result=await request('GET');
-    apply(result.records);
-    $('where').textContent='Saved to a shared online record. Anyone with this site link can view and edit it.';
-    localRecords=result.records.length?[]:savedLocalRecords();
-    $('import').hidden=!localRecords.length;
-    if(localRecords.length)$('where').textContent+=' Browser-saved days are available to import below.';
-  };
-  store={put:async(id,value)=>{await request('PUT',id,value);await refresh()},del:async id=>{await request('DELETE',id);await refresh()}};
-  $('import').onclick=async()=>{
-    if(!localRecords.length||!confirm('Import these browser-saved days into the shared online record? Anyone with this site link will be able to view and edit them.'))return;
-    $('import').disabled=true;
-    const imported=await run(async()=>{
-      for(const [id,value] of localRecords)await request('PUT',id,value);
-      await refresh();
-      localStorage.removeItem('ojt-hours');
-    });
-    $('import').disabled=false;
-    if(imported)$('msg').textContent='Browser-saved days were imported.';
-  };
-  try{await refresh()}catch(err){$('where').textContent=err.message;$('msg').textContent='The shared record could not be loaded. Configure the Vercel database and try again.'}
-}
-function start(){reset();if(location.protocol==='file:')local();else server()}
+function start(){reset();local()}
 start();
 })();
 </script>
