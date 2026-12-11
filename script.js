@@ -42,13 +42,18 @@
       year: "numeric",
     });
   function finish(left, avg) {
-    let n = Math.ceil(left / avg);
+    if (!(avg > 0) || left <= 0) return new Date();
+
+    let remaining = left;
     const d = new Date();
-    const logged = entries.some((e) => e.date === iso(d));
-    if (!logged && duty(d)) n--;
-    while (n > 0) {
+    d.setHours(12, 0, 0, 0);
+
+    // Work starts after today: today's logged or in-progress time is already
+    // included in the hours remaining calculation.
+    for (let i = 0; i < 366 && remaining > 0; i++) {
       d.setDate(d.getDate() + 1);
-      if (duty(d)) n--;
+      if (!duty(d) || cfg.skip.includes(iso(d))) continue;
+      remaining -= avg;
     }
     return d;
   }
@@ -98,9 +103,12 @@
   }
   function render() {
     paint();
-    const total = entries.reduce((a, e) => a + worked(e), 0),
+    const total = entries.reduce((a, e) => a + worked(e), 0) + running(),
       left = Math.max(0, cfg.req * 60 - total);
-    const days = new Set(entries.map((e) => e.date)).size;
+    const days = new Set([
+      ...entries.map((e) => e.date),
+      ...(live ? [iso(new Date(live.start))] : []),
+    ]).size;
     $("eta").textContent = !days
       ? "Log your first day to see an estimated finish date."
       : !left
@@ -1084,6 +1092,17 @@
     const { req, week, auto, since, skip } = { ...cfg, ...patch };
     return run(() => store.put("settings", { req, week, auto, since, skip }));
   };
+  async function ensureAutoLive() {
+    if (!store || filling || busy || stored || !cfg.auto) return;
+
+    const d = iso(new Date());
+    const now = new Date();
+    if (autoDay(d) && now >= at(d, 8) && now < at(d, 17)) {
+      await run(() =>
+        store.put("live", { start: at(d, 8).getTime(), brk: 60 }),
+      );
+    }
+  }
   async function autoFill() {
     if (!store || filling || busy || !cfg.auto) return;
     filling = true;
@@ -1196,6 +1215,7 @@
   let lastState = "";
   async function tick() {
     if (!store || $("save").disabled) return;
+    await ensureAutoLive();
     live = stored || autoLive();
     paint();
     await autoFill();
