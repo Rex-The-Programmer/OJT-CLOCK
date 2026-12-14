@@ -61,13 +61,15 @@ body {
   font: 15px/1.55 var(--b);
   padding: 0 24px 48px;
 }
-:root[data-day-phase="dawn"],
-:root[data-day-phase="day"],
-:root[data-day-phase="dusk"] {
+:root[data-theme-mode="day"],
+:root[data-theme-mode="realistic"][data-day-phase="dawn"],
+:root[data-theme-mode="realistic"][data-day-phase="day"],
+:root[data-theme-mode="realistic"][data-day-phase="dusk"] {
   --ambient-fg: #23334d;
   --ambient-muted: #4d617a;
 }
-:root[data-day-phase="night"] {
+:root[data-theme-mode="night"],
+:root[data-theme-mode="realistic"][data-day-phase="night"] {
   --ambient-fg: #f0f4fc;
   --ambient-muted: #c4cede;
 }
@@ -80,16 +82,22 @@ body {
   background: linear-gradient(180deg, #d6e8fa 0%, #edf2f7 100%);
   transition: background 2s ease;
 }
-:root[data-day-phase="dawn"] .sky-scene {
-  background: linear-gradient(180deg, #f3b99a 0%, #f6ddce 50%, #f2e9e5 100%);
-}
-:root[data-day-phase="day"] .sky-scene {
+:root[data-theme-mode="day"] .sky-scene {
   background: linear-gradient(180deg, #79b9e8 0%, #b9dcf9 48%, #e8f2fc 100%);
 }
-:root[data-day-phase="dusk"] .sky-scene {
+:root[data-theme-mode="night"] .sky-scene {
+  background: linear-gradient(180deg, #101b31 0%, #1d2b45 50%, #34415a 100%);
+}
+:root[data-theme-mode="realistic"][data-day-phase="dawn"] .sky-scene {
+  background: linear-gradient(180deg, #f3b99a 0%, #f6ddce 50%, #f2e9e5 100%);
+}
+:root[data-theme-mode="realistic"][data-day-phase="day"] .sky-scene {
+  background: linear-gradient(180deg, #79b9e8 0%, #b9dcf9 48%, #e8f2fc 100%);
+}
+:root[data-theme-mode="realistic"][data-day-phase="dusk"] .sky-scene {
   background: linear-gradient(180deg, #eaa18c 0%, #d6b0c2 50%, #e3dce6 100%);
 }
-:root[data-day-phase="night"] .sky-scene {
+:root[data-theme-mode="realistic"][data-day-phase="night"] .sky-scene {
   background: linear-gradient(180deg, #101b31 0%, #1d2b45 50%, #34415a 100%);
 }
 .sky-stars {
@@ -105,7 +113,8 @@ body {
     radial-gradient(1px 1px at 92% 38%, #fff 50%, transparent 100%);
   transition: opacity 2s ease;
 }
-:root[data-day-phase="night"] .sky-stars {
+:root[data-theme-mode="night"] .sky-stars,
+:root[data-theme-mode="realistic"][data-day-phase="night"] .sky-stars {
   opacity: 0.65;
 }
 .sky-orb {
@@ -115,9 +124,14 @@ body {
   width: clamp(46px, 6vw, 72px);
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
+  opacity: 0;
   transition:
+    opacity 1s ease,
     top 1.2s ease-in-out,
     left 1.2s linear;
+}
+:root[data-theme-mode="realistic"] .sky-orb {
+  opacity: 1;
 }
 .sky-orb svg {
   position: absolute;
@@ -136,20 +150,20 @@ body {
   filter: drop-shadow(0 0 20px rgb(202 218 255 / 55%));
   opacity: 0;
 }
-:root[data-day-phase] .brand,
-:root[data-day-phase] .page-intro h1,
-:root[data-day-phase] .page-intro .eyebrow {
+:root[data-theme-mode] .brand,
+:root[data-theme-mode] .page-intro h1,
+:root[data-theme-mode] .page-intro .eyebrow {
   color: var(--ambient-fg);
 }
-:root[data-day-phase] .brand-copy small,
-:root[data-day-phase] .header-date,
-:root[data-day-phase] .page-intro .mute {
+:root[data-theme-mode] .brand-copy small,
+:root[data-theme-mode] .header-date,
+:root[data-theme-mode] .page-intro .mute {
   color: var(--ambient-muted);
 }
-:root[data-day-phase="night"] .sky-orb .sky-sun {
+:root[data-theme-mode="realistic"][data-day-phase="night"] .sky-orb .sky-sun {
   opacity: 0;
 }
-:root[data-day-phase="night"] .sky-orb .sky-moon {
+:root[data-theme-mode="realistic"][data-day-phase="night"] .sky-orb .sky-moon {
   opacity: 1;
 }
 .app-shell {
@@ -800,14 +814,38 @@ textarea {
   }
   .app-header {
     min-height: 64px;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 0;
+  }
+  .header-tools {
+    width: 100%;
+    align-items: flex-start;
   }
   .header-date {
     font-size: 11px;
   }
+  .brand {
+    gap: 7px;
+  }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+  }
+  .brand-copy strong {
+    font-size: 12px;
+  }
+  .brand-copy small {
+    display: none;
+  }
   .theme-switch button {
-    gap: 4px;
-    padding: 5px 7px;
-    font-size: 11px;
+    gap: 0;
+    padding: 4px 5px;
+    font-size: 10px;
+  }
+  .theme-switch svg {
+    display: none;
   }
   .main-nav {
     gap: 2px;

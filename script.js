@@ -5,17 +5,34 @@
     : "day";
   try {
     const savedTheme = localStorage.getItem("ojt-theme");
-    if (savedTheme === "day" || savedTheme === "night") theme = savedTheme;
+    if (
+      savedTheme === "day" ||
+      savedTheme === "realistic" ||
+      savedTheme === "night"
+    )
+      theme = savedTheme;
   } catch {
     $("themeStatus").textContent =
       "Theme preference storage is unavailable; using your system setting.";
     $("themeStatus").hidden = false;
   }
   function setTheme(value, persist = false) {
-    const night = value === "night";
+    theme = value;
+    document.documentElement.dataset.themeMode = value;
+    const night =
+      value === "night" ||
+      (value === "realistic" &&
+        document.documentElement.dataset.dayPhase === "night");
     document.documentElement.dataset.theme = night ? "dark" : "light";
-    $("themeDay").setAttribute("aria-pressed", String(!night));
-    $("themeNight").setAttribute("aria-pressed", String(night));
+    $("themeDay").setAttribute("aria-pressed", String(value === "day"));
+    $("themeRealistic").setAttribute(
+      "aria-pressed",
+      String(value === "realistic"),
+    );
+    $("themeNight").setAttribute(
+      "aria-pressed",
+      String(value === "night"),
+    );
     if (!persist) return;
     try {
       localStorage.setItem("ojt-theme", value);
@@ -28,6 +45,7 @@
   }
   setTheme(theme);
   $("themeDay").onclick = () => setTheme("day", true);
+  $("themeRealistic").onclick = () => setTheme("realistic", true);
   $("themeNight").onclick = () => setTheme("night", true);
   function updateSky() {
     const now = new Date(),
@@ -50,6 +68,7 @@
     document.documentElement.dataset.dayPhase = phase;
     $("skyOrb").style.setProperty("--sky-x", `${x}%`);
     $("skyOrb").style.setProperty("--sky-y", `${y}%`);
+    if (theme === "realistic") setTheme(theme);
   }
   updateSky();
   setInterval(updateSky, 1000);
