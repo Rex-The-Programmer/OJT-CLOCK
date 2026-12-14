@@ -12,3 +12,11 @@ If the new deployment finds days saved by the old browser-only version and the o
 4. Open the deployed site and confirm it shows that the record is saved online. If storage is not configured, the page displays the setup error instead of silently saving hours only in the browser.
 
 Opening `index.html` directly from disk continues to use that browser's local storage for local/offline use. That data is separate from the deployed shared record.
+
+## Android home-screen widget
+
+The `android` directory is a native Android companion project. Open it in Android Studio, sync Gradle, then build and install the app. To add the widget, long-press the home screen, choose **Widgets**, and select **OJT Clock Widget**.
+
+The widget shows the live shift timer and remaining required hours. It refreshes automatically every 30 minutes; use **Refresh** for an immediate update. Tap the widget to open the deployed site. The site URL is configured in `android/app/build.gradle.kts`.
+
+The widget reads the deployed shared API and is read-only. It cannot access records stored only in a browser's local storage. As with the website, anyone with the deployed site link can access the shared attendance record, so do not store private information there.
