@@ -61,51 +61,36 @@ body {
   font: 15px/1.55 var(--b);
   padding: 0 24px 48px;
 }
+:root[data-day-phase="dawn"],
+:root[data-day-phase="day"],
+:root[data-day-phase="dusk"] {
+  --ambient-fg: #23334d;
+  --ambient-muted: #4d617a;
+}
+:root[data-day-phase="night"] {
+  --ambient-fg: #f0f4fc;
+  --ambient-muted: #c4cede;
+}
 .sky-scene {
   position: fixed;
   z-index: 0;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgb(214 232 250 / 24%) 0%,
-    rgb(237 242 247 / 12%) 48%,
-    transparent 100%
-  );
+  background: linear-gradient(180deg, #d6e8fa 0%, #edf2f7 100%);
   transition: background 2s ease;
 }
 :root[data-day-phase="dawn"] .sky-scene {
-  background: linear-gradient(
-    180deg,
-    rgb(243 185 154 / 30%) 0%,
-    rgb(246 221 206 / 14%) 46%,
-    transparent 100%
-  );
+  background: linear-gradient(180deg, #f3b99a 0%, #f6ddce 50%, #f2e9e5 100%);
 }
 :root[data-day-phase="day"] .sky-scene {
-  background: linear-gradient(
-    180deg,
-    rgb(185 220 249 / 27%) 0%,
-    rgb(229 240 250 / 12%) 48%,
-    transparent 100%
-  );
+  background: linear-gradient(180deg, #79b9e8 0%, #b9dcf9 48%, #e8f2fc 100%);
 }
 :root[data-day-phase="dusk"] .sky-scene {
-  background: linear-gradient(
-    180deg,
-    rgb(236 170 146 / 30%) 0%,
-    rgb(231 200 206 / 14%) 46%,
-    transparent 100%
-  );
+  background: linear-gradient(180deg, #eaa18c 0%, #d6b0c2 50%, #e3dce6 100%);
 }
 :root[data-day-phase="night"] .sky-scene {
-  background: linear-gradient(
-    180deg,
-    rgb(23 39 67 / 34%) 0%,
-    rgb(39 53 76 / 18%) 48%,
-    transparent 100%
-  );
+  background: linear-gradient(180deg, #101b31 0%, #1d2b45 50%, #34415a 100%);
 }
 .sky-stars {
   position: absolute;
@@ -150,6 +135,16 @@ body {
   fill: #edf2ff;
   filter: drop-shadow(0 0 20px rgb(202 218 255 / 55%));
   opacity: 0;
+}
+:root[data-day-phase] .brand,
+:root[data-day-phase] .page-intro h1,
+:root[data-day-phase] .page-intro .eyebrow {
+  color: var(--ambient-fg);
+}
+:root[data-day-phase] .brand-copy small,
+:root[data-day-phase] .header-date,
+:root[data-day-phase] .page-intro .mute {
+  color: var(--ambient-muted);
 }
 :root[data-day-phase="night"] .sky-orb .sky-sun {
   opacity: 0;
