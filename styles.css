@@ -434,17 +434,27 @@ section {
 }
 @keyframes grain-fall {
   0% {
-    transform: translateY(0);
+    transform: translate(0, 0) rotate(0) scale(0.65);
     opacity: 0;
   }
-  12% {
+  10% {
+    transform: translate(1px, 5px) rotate(24deg) scale(1.15);
     opacity: 1;
   }
-  86% {
+  36% {
+    transform: translate(-1.5px, 19px) rotate(-32deg) scale(0.9);
+    opacity: 1;
+  }
+  62% {
+    transform: translate(1.5px, 34px) rotate(26deg) scale(1.1);
+    opacity: 0.95;
+  }
+  84% {
+    transform: translate(-1px, 45px) rotate(-20deg) scale(0.8);
     opacity: 0.8;
   }
   100% {
-    transform: translateY(48px);
+    transform: translate(1px, 52px) rotate(35deg) scale(0.55);
     opacity: 0;
   }
 }
@@ -739,23 +749,6 @@ textarea {
   }
   .view-heading .mute {
     text-align: left;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-  #glass.on,
-  .on #stream {
-    animation: none;
-  }
-  #glass .grains {
-    visibility: hidden;
   }
 }
 [hidden] {
