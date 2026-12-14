@@ -86,6 +86,10 @@
           ><input type="checkbox" id="auto" disabled />Auto time in 8:00 AM and
           time out 5:00 PM, Monday to Friday</label
         >
+        <label class="chk"
+          ><input type="checkbox" id="autoLate" disabled />Auto time in 10:00
+          AM and time out 7:00 PM, Monday to Friday</label
+        >
         <p class="mute">
           It fills these in when this page is open, or the next time you open
           it. Remove any day you did not attend.
@@ -203,6 +207,9 @@
           <h2>Time record</h2>
           <button id="csv" hidden>Download CSV</button>
         </div>
+        <label
+          >Week<select id="recordWeek" disabled></select
+        ></label>
         <ul id="list"></ul>
         <p class="mute" id="empty">Your logged days will appear here.</p>
         <p class="mute" id="where"></p>

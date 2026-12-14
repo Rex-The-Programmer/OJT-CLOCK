@@ -117,8 +117,22 @@
     if (document.activeElement !== $("req")) $("req").value = cfg.req;
     $("week").value = cfg.week;
     const ul = $("list");
+    const recordWeek = $("recordWeek"),
+      weekOptions = recordWeeks(),
+      selectedWeek = recordWeek.value;
+    recordWeek.textContent = "";
+    weekOptions.forEach((week, i) =>
+      recordWeek.add(new Option(`Week ${i + 1} (from ${nice(week)})`, week)),
+    );
+    recordWeek.value = weekOptions.includes(selectedWeek)
+      ? selectedWeek
+      : monday(today());
+    recordWeek.disabled = !store;
+    const visibleEntries = entries.filter(
+      (entry) => monday(entry.date) === recordWeek.value,
+    );
     ul.textContent = "";
-    [...entries]
+    [...visibleEntries]
       .sort((a, b) => (b.date + b.tin).localeCompare(a.date + a.tin))
       .forEach((e) => {
         const li = document.createElement("li"),
@@ -174,7 +188,10 @@
     $("missing").hidden = !no.length;
     $("missing").textContent =
       `Photo reminder: ${no.length} logged ${no.length > 1 ? "days have" : "day has"} no photo yet (${no.slice(-3).map(nice).join("; ")}${no.length > 3 ? "; and earlier" : ""}). Add it under Weekly journal.`;
-    $("empty").hidden = entries.length > 0;
+    $("empty").hidden = visibleEntries.length > 0;
+    $("empty").textContent = entries.length
+      ? "No days logged for this week."
+      : "Your logged days will appear here.";
     $("csv").hidden = !(dl && entries.length);
     renderDocs();
     renderAuto();
@@ -369,6 +386,7 @@
       req: 486,
       week: 5,
       auto: false,
+      shift: "8-5",
       since: "",
       skip: [],
       ...docs.find((d) => d.id === "settings"),
@@ -659,6 +677,7 @@
     }
   }
   $("week2").onchange = () => renderDocs();
+  $("recordWeek").onchange = () => render();
   try {
     $("testing").checked = localStorage.getItem("ojt-testing") !== "off";
   } catch (_) {}
@@ -843,6 +862,21 @@
     const x = new Date(d + "T00:00");
     x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
     return iso(x);
+  };
+  const recordWeeks = () => {
+    const current = monday(today()),
+      dates = entries
+        .map((entry) => monday(entry.date))
+        .filter((week) => week <= current),
+      first = dates.length ? dates.sort()[0] : current,
+      result = [];
+    for (
+      const week = new Date(first + "T00:00");
+      iso(week) <= current;
+      week.setDate(week.getDate() + 7)
+    )
+      result.push(iso(week));
+    return result;
   };
   const weeks = () => [...new Set(days().map(monday))];
   const kids = (el, n) => [...el.children].filter((c) => c.localName === n);
@@ -1067,7 +1101,7 @@
           : "That form was not loaded. Choose your weekly journal .docx file.";
     }
   };
-  // ---- Automatic 8:00 to 5:00, Monday to Friday ----
+  // ---- Automatic shifts, Monday to Friday ----
   let stored = null,
     filling = false;
   const weekday = (d) => {
@@ -1075,6 +1109,8 @@
     return n > 0 && n < 6;
   };
   const at = (d, h) => new Date(`${d}T${String(h).padStart(2, "0")}:00`);
+  const shiftHours = () =>
+    cfg.shift === "10-7" ? { start: 10, end: 19 } : { start: 8, end: 17 };
   const autoDay = (d) =>
     cfg.auto &&
     d >= cfg.since &&
@@ -1083,23 +1119,27 @@
     !entries.some((e) => e.date === d);
   function autoLive() {
     const d = iso(new Date()),
-      now = new Date();
-    return autoDay(d) && now >= at(d, 8) && now < at(d, 17)
-      ? { start: at(d, 8).getTime(), brk: 60 }
+      now = new Date(),
+      { start, end } = shiftHours();
+    return autoDay(d) && now >= at(d, start) && now < at(d, end)
+      ? { start: at(d, start).getTime(), brk: 60, end }
       : null;
   }
   const saveSettings = (patch) => {
-    const { req, week, auto, since, skip } = { ...cfg, ...patch };
-    return run(() => store.put("settings", { req, week, auto, since, skip }));
+    const { req, week, auto, shift, since, skip } = { ...cfg, ...patch };
+    return run(() =>
+      store.put("settings", { req, week, auto, shift, since, skip }),
+    );
   };
   async function ensureAutoLive() {
     if (!store || filling || busy || stored || !cfg.auto) return;
 
-    const d = iso(new Date());
-    const now = new Date();
-    if (autoDay(d) && now >= at(d, 8) && now < at(d, 17)) {
+    const d = iso(new Date()),
+      now = new Date(),
+      { start, end } = shiftHours();
+    if (autoDay(d) && now >= at(d, start) && now < at(d, end)) {
       await run(() =>
-        store.put("live", { start: at(d, 8).getTime(), brk: 60 }),
+        store.put("live", { start: at(d, start).getTime(), brk: 60, end }),
       );
     }
   }
@@ -1110,12 +1150,12 @@
       const now = new Date();
       if (stored) {
         const s = new Date(stored.start),
-          end = at(iso(s), 17);
+          end = at(iso(s), stored.end || shiftHours().end);
         if (s < end && now >= end) {
           const e = {
             date: iso(s),
             tin: clockTime(s),
-            tout: "17:00",
+            tout: clockTime(end),
             brk: 0,
             tasks: [],
             photo: !!photoOf(iso(s)),
@@ -1126,6 +1166,7 @@
           await run(() => store.del("live"));
         }
       }
+      const { start, end } = shiftHours();
       const d = new Date(cfg.since + "T00:00");
       for (
         let i = 0;
@@ -1135,15 +1176,15 @@
         const day = iso(d);
         if (
           autoDay(day) &&
-          now >= at(day, 17) &&
+          now >= at(day, end) &&
           !(stored && iso(new Date(stored.start)) === day)
         )
           if (
             !(await run(() =>
               store.put("a" + day, {
                 date: day,
-                tin: "08:00",
-                tout: "17:00",
+                tin: `${String(start).padStart(2, "0")}:00`,
+                tout: `${String(end).padStart(2, "0")}:00`,
                 brk: 60,
                 tasks: [],
                 photo: !!photoOf(day),
@@ -1159,8 +1200,10 @@
   function renderAuto() {
     const d = iso(new Date()),
       off = cfg.skip.includes(d);
-    $("auto").checked = !!cfg.auto;
-    $("auto").disabled = !store;
+    const late = cfg.shift === "10-7";
+    $("auto").checked = !!cfg.auto && !late;
+    $("autoLate").checked = !!cfg.auto && late;
+    $("auto").disabled = $("autoLate").disabled = !store;
     $("absent").hidden = !(
       cfg.auto &&
       weekday(d) &&
@@ -1168,12 +1211,14 @@
     );
     $("absent").textContent = off ? "Undo absent today" : "I am absent today";
   }
-  $("auto").onchange = () =>
+  const changeAuto = (checkbox, shift) =>
     saveSettings(
-      $("auto").checked
-        ? { auto: true, since: iso(new Date()) }
+      checkbox.checked
+        ? { auto: true, shift, since: iso(new Date()) }
         : { auto: false },
     );
+  $("auto").onchange = () => changeAuto($("auto"), "8-5");
+  $("autoLate").onchange = () => changeAuto($("autoLate"), "10-7");
   $("absent").onclick = async () => {
     const d = iso(new Date()),
       off = cfg.skip.includes(d);
