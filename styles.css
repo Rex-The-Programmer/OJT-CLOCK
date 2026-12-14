@@ -50,6 +50,8 @@
   box-sizing: border-box;
 }
 body {
+  position: relative;
+  isolation: isolate;
   min-height: 100vh;
   margin: 0;
   background:
@@ -58,6 +60,106 @@ body {
   color: var(--fg);
   font: 15px/1.55 var(--b);
   padding: 0 24px 48px;
+}
+.sky-scene {
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgb(214 232 250 / 24%) 0%,
+    rgb(237 242 247 / 12%) 48%,
+    transparent 100%
+  );
+  transition: background 2s ease;
+}
+:root[data-day-phase="dawn"] .sky-scene {
+  background: linear-gradient(
+    180deg,
+    rgb(243 185 154 / 30%) 0%,
+    rgb(246 221 206 / 14%) 46%,
+    transparent 100%
+  );
+}
+:root[data-day-phase="day"] .sky-scene {
+  background: linear-gradient(
+    180deg,
+    rgb(185 220 249 / 27%) 0%,
+    rgb(229 240 250 / 12%) 48%,
+    transparent 100%
+  );
+}
+:root[data-day-phase="dusk"] .sky-scene {
+  background: linear-gradient(
+    180deg,
+    rgb(236 170 146 / 30%) 0%,
+    rgb(231 200 206 / 14%) 46%,
+    transparent 100%
+  );
+}
+:root[data-day-phase="night"] .sky-scene {
+  background: linear-gradient(
+    180deg,
+    rgb(23 39 67 / 34%) 0%,
+    rgb(39 53 76 / 18%) 48%,
+    transparent 100%
+  );
+}
+.sky-stars {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 18%, #fff 50%, transparent 100%),
+    radial-gradient(1px 1px at 28% 32%, #fff 50%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 47% 12%, #fff 50%, transparent 100%),
+    radial-gradient(1px 1px at 63% 26%, #fff 50%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 82% 15%, #fff 50%, transparent 100%),
+    radial-gradient(1px 1px at 92% 38%, #fff 50%, transparent 100%);
+  transition: opacity 2s ease;
+}
+:root[data-day-phase="night"] .sky-stars {
+  opacity: 0.65;
+}
+.sky-orb {
+  position: absolute;
+  top: var(--sky-y, 45%);
+  left: var(--sky-x, 50%);
+  width: clamp(46px, 6vw, 72px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  transition:
+    top 1.2s ease-in-out,
+    left 1.2s linear;
+}
+.sky-orb svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: #ffe5a0;
+  filter: drop-shadow(0 0 24px rgb(255 203 111 / 55%));
+  transition:
+    opacity 1s ease,
+    fill 1s ease,
+    filter 1s ease;
+}
+.sky-orb .sky-moon {
+  fill: #edf2ff;
+  filter: drop-shadow(0 0 20px rgb(202 218 255 / 55%));
+  opacity: 0;
+}
+:root[data-day-phase="night"] .sky-orb .sky-sun {
+  opacity: 0;
+}
+:root[data-day-phase="night"] .sky-orb .sky-moon {
+  opacity: 1;
+}
+.app-shell {
+  position: relative;
+  z-index: 1;
 }
 button,
 input,

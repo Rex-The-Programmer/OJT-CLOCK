@@ -11,6 +11,17 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <div class="sky-scene" aria-hidden="true">
+      <div class="sky-stars"></div>
+      <div class="sky-orb" id="skyOrb">
+        <svg class="sky-sun" viewBox="0 0 48 48">
+          <circle cx="24" cy="24" r="13" />
+        </svg>
+        <svg class="sky-moon" viewBox="0 0 48 48">
+          <path d="M37 29A17 17 0 0 1 19 11a18 18 0 1 0 18 18Z" />
+        </svg>
+      </div>
+    </div>
     <main class="app-shell">
       <header class="app-header">
         <a class="brand" href="#" aria-label="OJT Clock home">

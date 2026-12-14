@@ -29,6 +29,30 @@
   setTheme(theme);
   $("themeDay").onclick = () => setTheme("day", true);
   $("themeNight").onclick = () => setTheme("night", true);
+  function updateSky() {
+    const now = new Date(),
+      hour =
+        now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600,
+      phase =
+        hour >= 5 && hour < 7
+          ? "dawn"
+          : hour >= 7 && hour < 17
+            ? "day"
+            : hour >= 17 && hour < 19
+              ? "dusk"
+              : "night",
+      daylight = hour >= 6 && hour < 18,
+      progress = daylight
+        ? (hour - 6) / 12
+        : ((hour - 18 + 24) % 24) / 12,
+      x = daylight ? 25 + progress * 50 : 75 - progress * 50,
+      y = 8 - Math.sin(Math.PI * progress) * 4;
+    document.documentElement.dataset.dayPhase = phase;
+    $("skyOrb").style.setProperty("--sky-x", `${x}%`);
+    $("skyOrb").style.setProperty("--sky-y", `${y}%`);
+  }
+  updateSky();
+  setInterval(updateSky, 1000);
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   function activateTab(tab, focus = false) {
     tabs.forEach((item) => {
@@ -140,13 +164,13 @@
       h = fill ? Math.max(0.04, fill) * 63 : 0;
     $("today").textContent =
       fill >= 1
-        ? "Full day done! 8h of 8h"
-        : `${hm(Math.floor(today))} of 8h done, ${hm(480 - Math.floor(today))} to go`;
+        ? `Full day done! ${hms(480)} of ${hms(480)}`
+        : `${hms(today)} of 8h done, ${hms(Math.max(0, 480 - today))} to go`;
     $("glass").setAttribute("aria-label", $("today").textContent);
-    $("left").textContent = hm(Math.ceil(left));
+    $("left").textContent = hms(left);
     $("bar").style.width = done * 100 + "%";
     $("sum").textContent =
-      `${hm(Math.floor(total))} of ${cfg.req}h rendered (${Math.floor(done * 100)}%)`;
+      `${hms(total)} of ${cfg.req}h rendered (${Math.floor(done * 100)}%)`;
     $("sandTop").setAttribute("y", 12 + h);
     $("sandTop").setAttribute("height", 63 - h);
     $("sandBot").setAttribute("y", 138 - h);
