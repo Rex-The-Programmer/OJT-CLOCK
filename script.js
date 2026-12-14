@@ -1,5 +1,65 @@
 (() => {
   const $ = (id) => document.getElementById(id);
+  let theme = matchMedia("(prefers-color-scheme: dark)").matches
+    ? "night"
+    : "day";
+  try {
+    const savedTheme = localStorage.getItem("ojt-theme");
+    if (savedTheme === "day" || savedTheme === "night") theme = savedTheme;
+  } catch {
+    $("themeStatus").textContent =
+      "Theme preference storage is unavailable; using your system setting.";
+    $("themeStatus").hidden = false;
+  }
+  function setTheme(value, persist = false) {
+    const night = value === "night";
+    document.documentElement.dataset.theme = night ? "dark" : "light";
+    $("themeDay").setAttribute("aria-pressed", String(!night));
+    $("themeNight").setAttribute("aria-pressed", String(night));
+    if (!persist) return;
+    try {
+      localStorage.setItem("ojt-theme", value);
+      $("themeStatus").hidden = true;
+    } catch {
+      $("themeStatus").textContent =
+        "Theme changed, but this browser could not save your choice.";
+      $("themeStatus").hidden = false;
+    }
+  }
+  setTheme(theme);
+  $("themeDay").onclick = () => setTheme("day", true);
+  $("themeNight").onclick = () => setTheme("night", true);
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  function activateTab(tab, focus = false) {
+    tabs.forEach((item) => {
+      const active = item === tab;
+      item.setAttribute("aria-selected", String(active));
+      item.tabIndex = active ? 0 : -1;
+      $(item.getAttribute("aria-controls")).hidden = !active;
+    });
+    if (focus) tab.focus();
+  }
+  tabs.forEach((tab, index) => {
+    tab.onclick = () => activateTab(tab);
+    tab.onkeydown = (event) => {
+      const next = {
+        ArrowRight: (index + 1) % tabs.length,
+        ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+        Home: 0,
+        End: tabs.length - 1,
+      }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      activateTab(tabs[next], true);
+    };
+  });
+  document.querySelectorAll("[data-open-tab]").forEach((button) => {
+    button.onclick = () => activateTab($(button.dataset.openTab));
+  });
+  document.querySelector(".brand").onclick = (event) => {
+    event.preventDefault();
+    activateTab(tabs[0]);
+  };
   let entries = [],
     cfg = { req: 486, week: 5 },
     store,
@@ -103,6 +163,11 @@
   }
   function render() {
     paint();
+    $("headerDate").textContent = new Date().toLocaleDateString("en-PH", {
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+    });
     const total = entries.reduce((a, e) => a + worked(e), 0) + running(),
       left = Math.max(0, cfg.req * 60 - total);
     const days = new Set([

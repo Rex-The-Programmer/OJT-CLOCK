@@ -11,208 +11,186 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <main>
-      <h1>OJT Hours Counter</h1>
-      <section>
-        <p class="mute">Hours left</p>
-        <div class="big" id="left">–</div>
-        <div class="ruler"><i id="bar"></i></div>
-        <p id="sum">Loading your log…</p>
-        <p class="warn" id="missing" hidden></p>
-        <p class="mute" id="eta"></p>
-      </section>
-      <section>
-        <h2>Today's 8 hours</h2>
-        <div class="hero">
-          <svg
-            id="glass"
-            viewBox="0 0 100 150"
-            role="img"
-            aria-label="Hourglass showing your progress"
-          >
-            <clipPath id="ct">
-              <path d="M20 12H80C80 45 55 60 53 75H47C45 60 20 45 20 12Z" />
-            </clipPath>
-            <clipPath id="cb">
-              <path d="M47 75H53C55 90 80 105 80 138H20C20 105 45 90 47 75Z" />
-            </clipPath>
-            <g clip-path="url(#ct)">
-              <rect
-                id="sandTop"
-                class="sand"
-                x="0"
-                width="100"
-                y="12"
-                height="63"
-              />
-            </g>
-            <g clip-path="url(#cb)">
-              <rect
-                id="sandBot"
-                class="sand"
-                x="0"
-                width="100"
-                y="138"
-                height="0"
-              />
-            </g>
-            <line id="stream" x1="50" x2="50" y1="73" y2="138" />
-            <path
-              class="wall"
-              d="M20 12H80C80 45 55 60 53 75H47C45 60 20 45 20 12Z"
-            />
-            <path
-              class="wall"
-              d="M47 75H53C55 90 80 105 80 138H20C20 105 45 90 47 75Z"
-            />
-            <rect class="cap" x="10" y="3" width="80" height="9" rx="3" />
-            <rect class="cap" x="10" y="138" width="80" height="9" rx="3" />
-          </svg>
-          <div class="read">
-            <p id="today" style="margin: 0; font-weight: 600"></p>
-            <p class="mute" id="duty">You are off duty.</p>
+    <main class="app-shell">
+      <header class="app-header">
+        <a class="brand" href="#" aria-label="OJT Clock home">
+          <span class="brand-mark">OC</span>
+          <span class="brand-copy"><strong>OJT CLOCK</strong><small>Hours &amp; attendance</small></span>
+        </a>
+        <div class="header-tools">
+          <div class="theme-switch" role="group" aria-label="Color theme">
+            <button type="button" id="themeDay" aria-pressed="false" title="Use daylight theme">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+              </svg>
+              <span>Daylight</span>
+            </button>
+            <button type="button" id="themeNight" aria-pressed="false" title="Use nighttime theme">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20.2 15.1A8.5 8.5 0 0 1 8.9 3.8 8.5 8.5 0 1 0 20.2 15.1Z" />
+              </svg>
+              <span>Nighttime</span>
+            </button>
+          </div>
+          <p class="header-date" id="headerDate"></p>
+          <p class="theme-status" id="themeStatus" role="status" hidden></p>
+        </div>
+      </header>
+      <nav class="main-nav" role="tablist" aria-label="Dashboard sections">
+        <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">Overview</button>
+        <button type="button" role="tab" id="tab-time" aria-controls="panel-time" aria-selected="false" tabindex="-1">Time log</button>
+        <button type="button" role="tab" id="tab-journal" aria-controls="panel-journal" aria-selected="false" tabindex="-1">Weekly journal</button>
+        <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">Settings</button>
+      </nav>
+      <div class="page-intro">
+        <div>
+          <p class="eyebrow">YOUR INTERNSHIP AT A GLANCE</p>
+          <h1>OJT Hours Counter</h1>
+          <p class="mute">Track your hours, manage your shift, and keep your weekly journal in one place.</p>
+        </div>
+      </div>
+
+      <section class="view active" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="overview-grid">
+          <section class="hours-card">
+            <p class="eyebrow">HOURS REMAINING</p>
+            <div class="big" id="left">–</div>
+            <div class="ruler"><i id="bar"></i></div>
+            <p id="sum">Loading your log…</p>
+            <p class="warn" id="missing" hidden></p>
+            <p class="mute" id="eta"></p>
+          </section>
+          <section class="today-card">
             <div class="row">
-              <button type="button" class="main" id="clockIn" disabled>
-                Time In
-              </button>
-              <button type="button" class="main" id="clockOut" disabled>
-                Time Out
-              </button>
+              <div><p class="eyebrow">LIVE ATTENDANCE</p><h2>Today's shift</h2></div>
+              <span class="live-dot" aria-hidden="true"></span>
             </div>
-            <button type="button" id="absent" hidden></button>
-          </div>
+            <div class="hero">
+              <svg
+                id="glass"
+                viewBox="0 0 100 150"
+                role="img"
+                aria-label="Hourglass showing your progress"
+              >
+                <clipPath id="ct">
+                  <path d="M20 12H80C80 45 55 60 53 75H47C45 60 20 45 20 12Z" />
+                </clipPath>
+                <clipPath id="cb">
+                  <path d="M47 75H53C55 90 80 105 80 138H20C20 105 45 90 47 75Z" />
+                </clipPath>
+                <g clip-path="url(#ct)">
+                  <rect id="sandTop" class="sand" x="0" width="100" y="12" height="63" />
+                </g>
+                <g clip-path="url(#cb)">
+                  <rect id="sandBot" class="sand" x="0" width="100" y="138" height="0" />
+                </g>
+                <line id="stream" x1="50" x2="50" y1="73" y2="138" />
+                <g class="grains" clip-path="url(#cb)" aria-hidden="true">
+                  <circle class="grain grain-one" cx="48" cy="76" r="1.7" />
+                  <circle class="grain grain-two" cx="50" cy="76" r="1.8" />
+                  <circle class="grain grain-three" cx="52" cy="76" r="1.6" />
+                </g>
+                <path class="wall" d="M20 12H80C80 45 55 60 53 75H47C45 60 20 45 20 12Z" />
+                <path class="wall" d="M47 75H53C55 90 80 105 80 138H20C20 105 45 90 47 75Z" />
+                <rect class="cap" x="10" y="3" width="80" height="9" rx="3" />
+                <rect class="cap" x="10" y="138" width="80" height="9" rx="3" />
+              </svg>
+              <div class="read">
+                <p id="today" class="today-progress"></p>
+                <p class="mute" id="duty">You are off duty.</p>
+                <div class="row">
+                  <button type="button" class="main" id="clockIn" disabled>Time In</button>
+                  <button type="button" class="main" id="clockOut" disabled>Time Out</button>
+                </div>
+                <button type="button" id="absent" hidden></button>
+              </div>
+            </div>
+          </section>
         </div>
-        <label class="chk"
-          ><input type="checkbox" id="auto" disabled />Auto time in 8:00 AM and
-          time out 5:00 PM, Monday to Friday</label
-        >
-        <label class="chk"
-          ><input type="checkbox" id="autoLate" disabled />Auto time in 10:00
-          AM and time out 7:00 PM, Monday to Friday</label
-        >
-        <p class="mute">
-          It fills these in when this page is open, or the next time you open
-          it. Remove any day you did not attend.
-        </p>
-      </section>
-      <section>
-        <h2 id="formTitle">Log a duty day</h2>
-        <form id="f" class="grid" novalidate>
-          <label>Date<input type="date" id="date" /></label>
-          <label>Time in<input type="time" id="tin" value="08:00" /></label>
-          <label>Time out<input type="time" id="tout" value="17:00" /></label>
-          <label
-            >Break (minutes)<input
-              type="number"
-              id="brk"
-              min="0"
-              step="5"
-              value="60"
-              inputmode="numeric"
-          /></label>
-          <fieldset>
-            <legend>What did you do that day?</legend>
-            <label class="chk"
-              ><input type="checkbox" name="task" value="Tech Support" />Tech
-              Support</label
-            ><label class="chk"
-              ><input
-                type="checkbox"
-                name="task"
-                value="Project: Mobile POS"
-              />Project: Mobile POS</label
-            ><label class="chk"
-              ><input
-                type="checkbox"
-                name="task"
-                value="Learning"
-              />Learning</label
-            ><label class="chk"
-              ><input
-                type="checkbox"
-                name="task"
-                value="On-site Maintenance"
-              />On-site Maintenance</label
-            >
-          </fieldset>
-          <fieldset>
-            <legend>Photo</legend>
-            <label class="chk"
-              ><input type="checkbox" id="photo" />I took a photo for this
-              day</label
-            >
-            <p class="warn" id="photoTip">
-              Reminder: take a photo of your duty day.
-            </p>
-          </fieldset>
-          <div
-            class="row"
-            style="grid-column: 1/-1; justify-content: flex-start"
-          >
-            <button class="main" id="save" disabled>Add hours</button>
-            <button type="button" id="cancel" hidden>Cancel edit</button>
-          </div>
-        </form>
-        <p id="msg" role="alert"></p>
-      </section>
-      <section>
-        <h2>Your requirement</h2>
-        <div class="grid">
-          <label
-            >Required hours<input
-              type="number"
-              id="req"
-              min="1"
-              value="486"
-              disabled
-          /></label>
-          <label
-            >Duty days<select id="week" disabled>
-              <option value="5">Mon to Fri</option>
-              <option value="6">Mon to Sat</option>
-            </select></label
-          >
+        <div class="overview-hint">
+          <span class="hint-icon" aria-hidden="true">i</span>
+          <p>Need to add or review a day? Open <button type="button" class="text-link" data-open-tab="tab-time">Time log</button>. Your journal and shift settings are in their own tabs.</p>
         </div>
-        <p class="mute">
-          486 is only a starting value. Use the number your school requires.
-        </p>
       </section>
-      <section>
-        <h2>Weekly journal</h2>
-        <label
-          >Your journal form (.docx)<input
-            type="file"
-            id="form"
-            accept=".docx"
-            disabled
-        /></label>
-        <p class="mute" id="formName"></p>
-        <label>Week<select id="week2"></select></label>
-        <div id="slots"></div>
-        <p class="mute" id="ready"></p>
-        <label class="chk"
-          ><input type="checkbox" id="testing" checked />Testing mode: download
-          any day</label
-        >
-        <button type="button" class="main" id="export" disabled>
-          Ready Friday after your shift
-        </button>
-        <p class="mute">
-          Upload the file to Google Drive, then open it with Google Docs.
-        </p>
-        <p class="warn" id="docMsg" role="alert"></p>
-      </section>
-      <section>
-        <div class="row">
-          <h2>Time record</h2>
-          <button id="csv" hidden>Download CSV</button>
+
+      <section class="view" id="panel-time" role="tabpanel" aria-labelledby="tab-time" hidden>
+        <div class="view-heading"><div><p class="eyebrow">ATTENDANCE</p><h2>Time log</h2></div><p class="mute">Add a duty day or review your weekly records.</p></div>
+        <div class="time-grid">
+          <section class="form-card">
+            <h2 id="formTitle">Log a duty day</h2>
+            <form id="f" class="grid" novalidate>
+              <label>Date<input type="date" id="date" /></label>
+              <label>Time in<input type="time" id="tin" value="08:00" /></label>
+              <label>Time out<input type="time" id="tout" value="17:00" /></label>
+              <label>Break (minutes)<input type="number" id="brk" min="0" step="5" value="60" inputmode="numeric" /></label>
+              <fieldset>
+                <legend>What did you do that day?</legend>
+                <label class="chk"><input type="checkbox" name="task" value="Tech Support" />Tech Support</label>
+                <label class="chk"><input type="checkbox" name="task" value="Project: Mobile POS" />Project: Mobile POS</label>
+                <label class="chk"><input type="checkbox" name="task" value="Learning" />Learning</label>
+                <label class="chk"><input type="checkbox" name="task" value="On-site Maintenance" />On-site Maintenance</label>
+              </fieldset>
+              <fieldset>
+                <legend>Photo</legend>
+                <label class="chk"><input type="checkbox" id="photo" />I took a photo for this day</label>
+                <p class="warn" id="photoTip">Reminder: take a photo of your duty day.</p>
+              </fieldset>
+              <div class="row form-actions">
+                <button class="main" id="save" disabled>Add hours</button>
+                <button type="button" id="cancel" hidden>Cancel edit</button>
+              </div>
+            </form>
+            <p id="msg" role="alert"></p>
+          </section>
+          <section class="record-card">
+            <div class="row">
+              <div><p class="eyebrow">YOUR HISTORY</p><h2>Time record</h2></div>
+              <button id="csv" hidden>Download CSV</button>
+            </div>
+            <label class="week-filter">Week<select id="recordWeek" disabled></select></label>
+            <ul id="list"></ul>
+            <p class="mute" id="empty">Your logged days will appear here.</p>
+            <p class="mute" id="where"></p>
+          </section>
         </div>
-        <label
-          >Week<select id="recordWeek" disabled></select
-        ></label>
-        <ul id="list"></ul>
-        <p class="mute" id="empty">Your logged days will appear here.</p>
-        <p class="mute" id="where"></p>
+      </section>
+
+      <section class="view" id="panel-journal" role="tabpanel" aria-labelledby="tab-journal" hidden>
+        <div class="view-heading"><div><p class="eyebrow">WEEKLY NOTES</p><h2>Weekly journal</h2></div><p class="mute">Collect your activities and photos for your report.</p></div>
+        <section>
+          <label>Your journal form (.docx)<input type="file" id="form" accept=".docx" disabled /></label>
+          <p class="mute" id="formName"></p>
+          <label>Week<select id="week2"></select></label>
+          <div id="slots"></div>
+          <p class="mute" id="ready"></p>
+          <label class="chk"><input type="checkbox" id="testing" checked />Testing mode: download any day</label>
+          <button type="button" class="main" id="export" disabled>Ready Friday after your shift</button>
+          <p class="mute">Upload the file to Google Drive, then open it with Google Docs.</p>
+          <p class="warn" id="docMsg" role="alert"></p>
+        </section>
+      </section>
+
+      <section class="view" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <div class="view-heading"><div><p class="eyebrow">PERSONALIZE</p><h2>Settings</h2></div><p class="mute">Set your OJT requirement and automatic shift.</p></div>
+        <div class="settings-grid">
+          <section>
+            <p class="eyebrow">REQUIREMENT</p>
+            <h2>Your requirement</h2>
+            <div class="grid">
+              <label>Required hours<input type="number" id="req" min="1" value="486" disabled /></label>
+              <label>Duty days<select id="week" disabled><option value="5">Mon to Fri</option><option value="6">Mon to Sat</option></select></label>
+            </div>
+            <p class="mute">486 is only a starting value. Use the number your school requires.</p>
+          </section>
+          <section>
+            <p class="eyebrow">AUTOMATIC ATTENDANCE</p>
+            <h2>Choose your shift</h2>
+            <label class="chk"><input type="checkbox" id="auto" disabled />Auto time in 8:00 AM and time out 5:00 PM, Monday to Friday</label>
+            <label class="chk"><input type="checkbox" id="autoLate" disabled />Auto time in 10:00 AM and time out 7:00 PM, Monday to Friday</label>
+            <p class="mute">Automatically fills attendance when this page is open, or the next time you open it. Remove any day you did not attend.</p>
+          </section>
+        </div>
       </section>
     </main>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
