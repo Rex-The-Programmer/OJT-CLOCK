@@ -659,6 +659,7 @@
       ]),
     ].sort();
   const label = (d, all) => `Day ${all.indexOf(d) + 1}: ${nice(d)}`;
+  const photoCaption = (d) => tasksOf(d).join(", ") || "OJT duty";
   const entryTasks = (d) => [
     ...new Set(
       entries.filter((e) => e.date === d).flatMap((e) => e.tasks || []),
@@ -981,7 +982,7 @@
       media
         .filter((m) => m.kind === "photo" && m.date === d)
         .forEach(
-          (m) => (body += image(m) + para(`Day ${all.indexOf(d) + 1} photo`)),
+          (m) => (body += image(m) + para(photoCaption(d))),
         );
     }
     const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -1219,6 +1220,23 @@
       );
       const first = kids(cells[i], "p")[0];
       cells[i].insertBefore(p, first ? first.nextSibling : null);
+      const caption = doc.createElementNS(W, "w:p"),
+        pPr = doc.createElementNS(W, "w:pPr"),
+        align = doc.createElementNS(W, "w:jc"),
+        run = doc.createElementNS(W, "w:r"),
+        runPr = doc.createElementNS(W, "w:rPr"),
+        italic = doc.createElementNS(W, "w:i"),
+        size = doc.createElementNS(W, "w:sz"),
+        captionText = doc.createElementNS(W, "w:t");
+      align.setAttributeNS(W, "w:val", "center");
+      size.setAttributeNS(W, "w:val", "18");
+      captionText.textContent = photoCaption(d);
+      captionText.setAttribute("xml:space", "preserve");
+      pPr.appendChild(align);
+      runPr.append(italic, size);
+      run.append(runPr, captionText);
+      caption.append(pPr, run);
+      cells[i].insertBefore(caption, p.nextSibling);
     });
     z.file("word/document.xml", new XMLSerializer().serializeToString(doc));
     const rp = "word/_rels/document.xml.rels";
