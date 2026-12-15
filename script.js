@@ -55,9 +55,11 @@
         hour >= 5 && hour < 7
           ? "dawn"
           : hour >= 7 && hour < 17
-            ? "day"
+            ? hour >= 12
+              ? "afternoon"
+              : "day"
             : hour >= 17 && hour < 19
-              ? "dusk"
+              ? "evening"
               : "night",
       daylight = hour >= 6 && hour < 18,
       progress = daylight
@@ -109,6 +111,7 @@
     editing = null,
     armed = null,
     live = null,
+    lastEstimateAt = 0,
     busy = false,
     dl = {
       save: async ({ filename, data }) => {
@@ -150,26 +153,66 @@
     let remaining = left;
     const d = new Date();
     d.setHours(12, 0, 0, 0);
+    const todayDate = iso(d);
+    if (
+      live &&
+      iso(new Date(live.start)) === todayDate &&
+      duty(d) &&
+      !cfg.skip.includes(todayDate)
+    ) {
+      const workedToday =
+        entries
+          .filter((entry) => entry.date === todayDate)
+          .reduce((sum, entry) => sum + worked(entry), 0) +
+        running();
+      remaining -= Math.max(0, avg - workedToday);
+      if (remaining <= 0) return d;
+    }
 
-    // Work starts after today: today's logged or in-progress time is already
-    // included in the hours remaining calculation.
-    for (let i = 0; i < 366 && remaining > 0; i++) {
+    for (let i = 0; i < 3650 && remaining > 0; i++) {
       d.setDate(d.getDate() + 1);
       if (!duty(d) || cfg.skip.includes(iso(d))) continue;
       remaining -= avg;
     }
-    return d;
+    return remaining <= 0 ? d : null;
   }
   const duty = (d) => d.getDay() !== 0 && (cfg.week === 6 || d.getDay() !== 6);
   const running = () => {
     if (!live) return 0;
-    const m = (Date.now() - live.start) / 60000;
-    return Math.max(0, m - Math.min(live.brk, Math.max(0, m - 240)));
+    const elapsed = Math.max(0, Date.now() - live.start);
+    const breakMs = Math.max(0, Number(live.brk) || 0) * 60000;
+    const deducted = Math.min(breakMs, Math.max(0, elapsed - 4 * 60 * 60000));
+    return Math.max(0, (elapsed - deducted) / 60000);
+  };
+  const breakRemaining = () => {
+    if (!live) return 0;
+    const elapsed = Math.max(0, Date.now() - live.start);
+    const breakMs = Math.max(0, Number(live.brk) || 0) * 60000;
+    if (!breakMs || elapsed < 4 * 60 * 60000) return 0;
+    return Math.max(0, breakMs - (elapsed - 4 * 60 * 60000));
   };
   const hms = (m) => {
     const t = Math.floor(m * 60);
     return `${Math.floor(t / 3600)}h ${String(Math.floor(t / 60) % 60).padStart(2, "0")}m ${String(t % 60).padStart(2, "0")}s`;
   };
+  function averageCompletedDay() {
+    const activeDate = live ? iso(new Date(live.start)) : null;
+    const byDate = new Map();
+    entries.forEach((entry) => {
+      byDate.set(entry.date, (byDate.get(entry.date) || 0) + worked(entry));
+    });
+    const recent = [...byDate]
+      .filter(([date, minutes]) => date !== activeDate && minutes > 0)
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, 20)
+      .map(([, minutes]) => minutes)
+      .sort((a, b) => a - b);
+    if (!recent.length) return 480;
+    const middle = Math.floor(recent.length / 2);
+    return recent.length % 2
+      ? recent[middle]
+      : (recent[middle - 1] + recent[middle]) / 2;
+  }
   function paint() {
     const total = entries.reduce((a, e) => a + worked(e), 0) + running(),
       need = cfg.req * 60,
@@ -196,32 +239,46 @@
     $("sandBot").setAttribute("height", h);
     $("stream").setAttribute("y2", 138 - h);
     $("glass").classList.toggle("on", !!live && fill < 1);
-    $("duty").textContent = live
-      ? `Timed in at ${new Date(live.start).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}. On duty for ${hms((Date.now() - live.start) / 60000)}`
-      : "You are off duty.";
+    const pause = breakRemaining();
+    $("duty").textContent = !live
+      ? "You are off duty."
+      : pause
+        ? `Break in progress. Timer resumes in ${hms(pause / 60000)}.`
+        : `Timed in at ${new Date(live.start).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}. On duty for ${hms((Date.now() - live.start) / 60000)}.`;
+    updateEstimate();
     if (!busy) {
       $("clockIn").disabled = !!live;
       $("clockOut").disabled = !live;
     }
   }
+  function updateEstimate() {
+    const now = Date.now();
+    if (now - lastEstimateAt < 60000) return;
+    lastEstimateAt = now;
+    const total = entries.reduce((a, e) => a + worked(e), 0) + running(),
+      left = Math.max(0, cfg.req * 60 - total),
+      days = new Set([
+        ...entries.map((e) => e.date),
+        ...(live ? [iso(new Date(live.start))] : []),
+      ]).size;
+    const avg = averageCompletedDay(),
+      estimatedFinish = finish(left, avg);
+    $("eta").textContent = !days
+      ? "Log your first day to see an estimated finish date."
+      : !left
+        ? "You have completed your required hours."
+        : estimatedFinish
+          ? `Estimated finish: ${nice(iso(estimatedFinish))}, based on ${hm(avg)} per duty day from recent completed days. Holidays and absences are not counted.`
+          : "Estimated finish is unavailable because the remaining hours are beyond the forecast range.";
+  }
   function render() {
+    lastEstimateAt = 0;
     paint();
     $("headerDate").textContent = new Date().toLocaleDateString("en-PH", {
       weekday: "long",
       month: "short",
       day: "numeric",
     });
-    const total = entries.reduce((a, e) => a + worked(e), 0) + running(),
-      left = Math.max(0, cfg.req * 60 - total);
-    const days = new Set([
-      ...entries.map((e) => e.date),
-      ...(live ? [iso(new Date(live.start))] : []),
-    ]).size;
-    $("eta").textContent = !days
-      ? "Log your first day to see an estimated finish date."
-      : !left
-        ? "You have completed your required hours."
-        : `Estimated finish: ${nice(iso(finish(left, total / days)))}, at ${hm(total / days)} per duty day. Holidays and absences are not counted.`;
     if (document.activeElement !== $("req")) $("req").value = cfg.req;
     $("week").value = cfg.week;
     const ul = $("list");
@@ -265,6 +322,28 @@
           ph.className = has ? "mute" : "warn";
           ph.textContent = has ? "Photo taken" : "No photo yet";
           div.append(ph);
+          if (!has && e.photo === false) {
+            if (e.photoReminderNotified) {
+              const status = document.createElement("p");
+              status.className = "mute";
+              status.textContent = "Photo reminder acknowledged";
+              div.append(status);
+            } else {
+              const notified = document.createElement("button");
+              notified.type = "button";
+              notified.className = "photo-notified";
+              notified.textContent = "I was notified";
+              notified.setAttribute(
+                "aria-label",
+                `Acknowledge photo reminder for ${nice(e.date)}`,
+              );
+              notified.onclick = () =>
+                run(() =>
+                  store.put(e.id, { ...e, photoReminderNotified: true }),
+                );
+              div.append(notified);
+            }
+          }
         }
         s.textContent = hm(worked(e));
         const ed = document.createElement("button");
@@ -290,7 +369,12 @@
         ul.append(li);
       });
     const no = entries
-      .filter((e) => e.photo === false && !photoOf(e.date))
+      .filter(
+        (e) =>
+          e.photo === false &&
+          !e.photoReminderNotified &&
+          !photoOf(e.date),
+      )
       .map((e) => e.date)
       .sort();
     $("missing").hidden = !no.length;

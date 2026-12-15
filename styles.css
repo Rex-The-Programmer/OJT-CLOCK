@@ -64,7 +64,8 @@ body {
 :root[data-theme-mode="day"],
 :root[data-theme-mode="realistic"][data-day-phase="dawn"],
 :root[data-theme-mode="realistic"][data-day-phase="day"],
-:root[data-theme-mode="realistic"][data-day-phase="dusk"] {
+:root[data-theme-mode="realistic"][data-day-phase="afternoon"],
+:root[data-theme-mode="realistic"][data-day-phase="evening"] {
   --ambient-fg: #23334d;
   --ambient-muted: #4d617a;
 }
@@ -94,8 +95,11 @@ body {
 :root[data-theme-mode="realistic"][data-day-phase="day"] .sky-scene {
   background: linear-gradient(180deg, #79b9e8 0%, #b9dcf9 48%, #e8f2fc 100%);
 }
-:root[data-theme-mode="realistic"][data-day-phase="dusk"] .sky-scene {
-  background: linear-gradient(180deg, #eaa18c 0%, #d6b0c2 50%, #e3dce6 100%);
+:root[data-theme-mode="realistic"][data-day-phase="afternoon"] .sky-scene {
+  background: linear-gradient(180deg, #72b8e4 0%, #f6d79d 55%, #f8e9c9 100%);
+}
+:root[data-theme-mode="realistic"][data-day-phase="evening"] .sky-scene {
+  background: linear-gradient(180deg, #e98572 0%, #e9aa91 48%, #f0d7c7 100%);
 }
 :root[data-theme-mode="realistic"][data-day-phase="night"] .sky-scene {
   background: linear-gradient(180deg, #101b31 0%, #1d2b45 50%, #34415a 100%);
@@ -741,6 +745,9 @@ li strong {
 li button {
   padding: 6px 10px;
   font-size: 12px;
+}
+.photo-notified {
+  margin-top: 6px;
 }
 .record-card .row {
   align-items: center;
