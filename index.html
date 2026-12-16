@@ -208,6 +208,19 @@
             <label class="chk"><input type="checkbox" id="autoLate" disabled />Auto time in 10:00 AM and time out 7:00 PM, Monday to Friday</label>
             <p class="mute">Automatically fills attendance when this page is open, or the next time you open it. Remove any day you did not attend.</p>
           </section>
+          <section>
+            <p class="eyebrow">BACKUP</p>
+            <h2>Back up your data</h2>
+            <p class="mute">A backup includes this browser's saved records, settings, photos, day labels and descriptions, and journal form.</p>
+            <p class="mute" id="backupLast" role="status">Checking last backup…</p>
+            <p class="warn" id="backupReminder" hidden></p>
+            <button type="button" class="main" id="exportBackup" disabled>Export backup</button>
+            <label>Choose a backup file<input type="file" id="backupFile" accept=".json,application/json" /></label>
+            <p class="mute" id="backupPreview" role="status"></p>
+            <button type="button" id="importBackup" disabled>Import backup</button>
+            <p class="mute" id="persistenceStatus" role="status">Requesting persistent storage…</p>
+            <p class="warn" id="backupMessage" role="alert"></p>
+          </section>
         </div>
       </section>
     </main>

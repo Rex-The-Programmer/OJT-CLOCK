@@ -517,6 +517,7 @@
         flush();
       },
     };
+    setupBackup();
     const req = indexedDB.open("ojt-docs", 1);
     req.onupgradeneeded = () =>
       req.result.createObjectStore("m", { keyPath: "id" });
@@ -542,12 +543,314 @@
       photoStore = {
         put: (id, v) => tx((o) => o.put({ ...v, id })),
         del: (id) => tx((o) => o.delete(id)),
+        all: () =>
+          new Promise((ok, no) => {
+            const t = idb.transaction("m");
+            let result;
+            t.objectStore("m").getAll().onsuccess = (e) => {
+              result = e.target.result;
+            };
+            t.oncomplete = () => ok(result);
+            t.onerror = t.onabort = () => no(t.error);
+          }),
+        replace: (items) =>
+          new Promise((ok, no) => {
+            const t = idb.transaction("m", "readwrite");
+            const o = t.objectStore("m");
+            o.clear();
+            items.forEach((item) => o.put(item));
+            t.oncomplete = () => {
+              load();
+              ok();
+            };
+            t.onerror = t.onabort = () => no(t.error);
+          }),
       };
       load();
+      $("exportBackup").disabled = false;
+      $("backupFile").disabled = false;
+    };
+    req.onerror = () => {
+      $("backupMessage").textContent =
+        "IndexedDB could not be opened. Backups cannot include photos, descriptions, task labels, or the journal form.";
     };
     $("where").textContent =
       "Saved in this browser only. Clearing browser data will erase it.";
     apply(Object.entries(m).map(([id, v]) => ({ ...v, id })));
+  }
+  const BACKUP_FORMAT = "ojt-clock-backup",
+    BACKUP_VERSION = 1,
+    BACKUP_DATE_KEY = "ojt-backup-last";
+  let pendingBackup = null;
+  const snapshotLocalStorage = () =>
+    Object.fromEntries(
+      Array.from({ length: localStorage.length }, (_, i) => {
+        const key = localStorage.key(i);
+        return [key, localStorage.getItem(key)];
+      }),
+    );
+  function showLastBackup() {
+    const value = localStorage.getItem(BACKUP_DATE_KEY),
+      reminder = $("backupReminder");
+    if (!value) {
+      $("backupLast").textContent = "No backup has been made yet.";
+      reminder.textContent = "Make a backup now, and repeat at least every 7 days.";
+      reminder.hidden = false;
+      return;
+    }
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) {
+      $("backupLast").textContent = "The saved backup date could not be read.";
+      reminder.textContent = "Export a new backup to update the backup date.";
+      reminder.hidden = false;
+      return;
+    }
+    $("backupLast").textContent =
+      "Last backup: " +
+      date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const old = Date.now() - date.getTime() > 7 * 24 * 60 * 60 * 1000;
+    reminder.hidden = !old;
+    reminder.textContent = old
+      ? "Your last backup is over 7 days old. Export a new backup."
+      : "";
+  }
+  function setupBackup() {
+    showLastBackup();
+    $("backupFile").disabled = true;
+    $("exportBackup").onclick = async () => {
+      $("backupMessage").textContent = "";
+      $("exportBackup").disabled = true;
+      try {
+        const createdAt = new Date().toISOString(),
+          data = {
+            format: BACKUP_FORMAT,
+            version: BACKUP_VERSION,
+            createdAt,
+            localStorage: snapshotLocalStorage(),
+            indexedDB: await photoStore.all(),
+          };
+        inspectBackup(data);
+        await dl.save({
+          filename: `ojt-clock-backup-${createdAt.slice(0, 10)}.json`,
+          data: new Blob([JSON.stringify(data, null, 2)], {
+            type: "application/json",
+          }),
+        });
+        localStorage.setItem(BACKUP_DATE_KEY, createdAt);
+        showLastBackup();
+        $("backupPreview").textContent = "";
+      } catch (e) {
+        $("backupMessage").textContent =
+          "Backup export failed: " + (e?.message || "storage or download error.");
+      } finally {
+        $("exportBackup").disabled = !photoStore;
+      }
+    };
+    $("backupFile").onchange = async () => {
+      pendingBackup = null;
+      $("importBackup").disabled = true;
+      $("backupMessage").textContent = "";
+      $("backupPreview").textContent = "";
+      const file = $("backupFile").files[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text()),
+          summary = inspectBackup(data);
+        pendingBackup = data;
+        $("backupPreview").textContent =
+          `${file.name} (${new Date(data.createdAt).toLocaleString()}): ` +
+          `${summary.records} attendance records; ` +
+          `${summary.hasSettings ? "settings included" : "no settings"}; ` +
+          `${summary.photos} photos; ${summary.descriptions} descriptions; ` +
+          `${summary.taskLabels} task-label sets; ` +
+          `${summary.hasJournalForm ? "journal form included" : "no journal form"}; ` +
+          `${summary.localStorageKeys} local storage items.`;
+        $("importBackup").disabled = false;
+      } catch (e) {
+        $("backupMessage").textContent =
+          "This file is not a valid OJT Clock backup: " +
+          (e?.message || "the file could not be read.");
+      }
+    };
+    $("importBackup").onclick = async () => {
+      if (!pendingBackup || !photoStore) return;
+      if (
+        !confirm(
+          "Import this backup and replace all data currently saved in this browser? This cannot be undone.",
+        )
+      )
+        return;
+      $("importBackup").disabled = true;
+      $("backupMessage").textContent = "";
+      let oldLocal, oldMedia;
+      try {
+        oldLocal = snapshotLocalStorage();
+        oldMedia = await photoStore.all();
+        await photoStore.replace(pendingBackup.indexedDB);
+        replaceLocalStorage(pendingBackup.localStorage);
+        localStorage.setItem(BACKUP_DATE_KEY, pendingBackup.createdAt);
+        window.location.reload();
+      } catch (e) {
+        if (!oldLocal || !oldMedia) {
+          $("backupMessage").textContent =
+            "Import could not start: " +
+            (e?.message || "the current data could not be read.");
+          $("importBackup").disabled = false;
+          return;
+        }
+        try {
+          await photoStore.replace(oldMedia);
+          replaceLocalStorage(oldLocal);
+        } catch (rollbackError) {
+          $("backupMessage").textContent =
+            "Import failed: " +
+            (e?.message || "storage error.") +
+            " Restoring the previous data also failed: " +
+            (rollbackError?.message || "storage error.");
+          $("importBackup").disabled = false;
+          return;
+        }
+        $("backupMessage").textContent =
+          "Import failed; your previous data was restored. " +
+          (e?.message || "Check available storage and try again.");
+        $("importBackup").disabled = false;
+      }
+    };
+    if (navigator.storage?.persist) {
+      Promise.resolve()
+        .then(() => navigator.storage.persist())
+        .then((granted) => {
+          $("persistenceStatus").textContent = granted
+            ? "This browser granted persistent storage."
+            : "The browser did not grant persistent storage; it may clear this data when space is low.";
+        })
+        .catch((e) => {
+          $("persistenceStatus").textContent =
+            "Could not request persistent storage: " +
+            (e?.message || "the browser reported an error.");
+        });
+    } else {
+      $("persistenceStatus").textContent =
+        "Persistent storage is not supported by this browser.";
+    }
+  }
+  function inspectBackup(data) {
+    if (
+      !data ||
+      typeof data !== "object" ||
+      data.format !== BACKUP_FORMAT ||
+      data.version !== BACKUP_VERSION ||
+      typeof data.createdAt !== "string" ||
+      !Number.isFinite(new Date(data.createdAt).getTime()) ||
+      !data.localStorage ||
+      typeof data.localStorage !== "object" ||
+      Array.isArray(data.localStorage) ||
+      !Array.isArray(data.indexedDB)
+    )
+      throw new Error("backup format or version is unsupported.");
+    for (const [key, value] of Object.entries(data.localStorage)) {
+      if (!key || typeof value !== "string")
+        throw new Error("local storage data is malformed.");
+    }
+    const ids = new Set();
+    for (const item of data.indexedDB) {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        Array.isArray(item) ||
+        typeof item.id !== "string" ||
+        !item.id ||
+        ids.has(item.id)
+      )
+        throw new Error("IndexedDB data is malformed or contains duplicate IDs.");
+      ids.add(item.id);
+    }
+    let records = {};
+    if (data.localStorage["ojt-hours"] !== undefined) {
+      try {
+        records = JSON.parse(data.localStorage["ojt-hours"]);
+      } catch (_) {
+        throw new Error("attendance records could not be read.");
+      }
+      if (!records || typeof records !== "object" || Array.isArray(records))
+        throw new Error("attendance records are malformed.");
+    }
+    for (const [id, value] of Object.entries(records)) {
+      if (!id || !value || typeof value !== "object" || Array.isArray(value))
+        throw new Error("an attendance record or setting is malformed.");
+    }
+    const media = data.indexedDB,
+      knownKinds = new Set(["photo", "desc", "tasks", "tpl"]),
+      otherItems = media.filter((item) => !knownKinds.has(item.kind)).length;
+    if (otherItems)
+      throw new Error("IndexedDB contains an unsupported data type.");
+    for (const item of media) {
+      if (
+        item.kind === "photo" &&
+        (typeof item.data !== "string" ||
+          !item.data.startsWith("data:image/") ||
+          !(item.w > 0) ||
+          !(item.h > 0) ||
+          typeof item.date !== "string")
+      )
+        throw new Error("a saved photo is malformed.");
+      if (
+        item.kind === "desc" &&
+        (typeof item.text !== "string" || typeof item.date !== "string")
+      )
+        throw new Error("a day description is malformed.");
+      if (
+        item.kind === "tasks" &&
+        (typeof item.date !== "string" ||
+          !Array.isArray(item.list) ||
+          item.list.some((task) => typeof task !== "string"))
+      )
+        throw new Error("a task-label set is malformed.");
+      if (
+        item.kind === "tpl" &&
+        (typeof item.data !== "string" ||
+          typeof item.name !== "string" ||
+          !Number.isInteger(item.v) ||
+          !Number.isInteger(item.i) ||
+          !Number.isInteger(item.n) ||
+          item.i < 0 ||
+          item.n < 1 ||
+          item.i >= item.n)
+      )
+        throw new Error("the journal form is malformed.");
+    }
+    const templates = media.filter((item) => item.kind === "tpl"),
+      versions = new Map();
+    templates.forEach((item) => {
+      const version = versions.get(item.v) || [];
+      version.push(item);
+      versions.set(item.v, version);
+    });
+    for (const [version, parts] of versions) {
+      const expected = parts[0].n;
+      if (
+        parts.some((part) => part.n !== expected || part.name !== parts[0].name) ||
+        parts.length !== expected ||
+        new Set(parts.map((part) => part.i)).size !== expected
+      )
+        throw new Error(`journal form version ${version} is incomplete.`);
+    }
+    return {
+      records: Object.keys(records).filter(
+        (id) => id !== "settings" && id !== "live",
+      ).length,
+      hasSettings: !!records.settings,
+      photos: media.filter((item) => item.kind === "photo").length,
+      descriptions: media.filter((item) => item.kind === "desc").length,
+      taskLabels: media.filter((item) => item.kind === "tasks").length,
+      hasJournalForm: templates.length > 0,
+      localStorageKeys: Object.keys(data.localStorage).length,
+    };
+  }
+  function replaceLocalStorage(values) {
+    localStorage.clear();
+    for (const [key, value] of Object.entries(values))
+      localStorage.setItem(key, value);
   }
   // ---- Documentation: photos, day labels, descriptions, Google Docs export ----
   let media = [],
