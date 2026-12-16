@@ -182,7 +182,7 @@
           <label>Week<select id="week2"></select></label>
           <div id="slots"></div>
           <p class="mute" id="ready"></p>
-          <label class="chk"><input type="checkbox" id="testing" checked />Testing mode: download any day</label>
+          <label class="chk"><input type="checkbox" id="testing" />Testing mode: download any day</label>
           <button type="button" class="main" id="export" disabled>Ready Friday after your shift</button>
           <p class="mute">Upload the file to Google Drive, then open it with Google Docs.</p>
           <p class="warn" id="docMsg" role="alert"></p>
@@ -212,6 +212,9 @@
       </section>
     </main>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="ui.js"></script>
+    <script src="time-utils.js"></script>
+    <script src="docx-export.js"></script>
     <script src="script.js"></script>
   </body>
 </html>

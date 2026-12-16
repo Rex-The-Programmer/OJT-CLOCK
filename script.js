@@ -1,110 +1,6 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  let theme = matchMedia("(prefers-color-scheme: dark)").matches
-    ? "night"
-    : "day";
-  try {
-    const savedTheme = localStorage.getItem("ojt-theme");
-    if (
-      savedTheme === "day" ||
-      savedTheme === "realistic" ||
-      savedTheme === "night"
-    )
-      theme = savedTheme;
-  } catch {
-    $("themeStatus").textContent =
-      "Theme preference storage is unavailable; using your system setting.";
-    $("themeStatus").hidden = false;
-  }
-  function setTheme(value, persist = false) {
-    theme = value;
-    document.documentElement.dataset.themeMode = value;
-    const night =
-      value === "night" ||
-      (value === "realistic" &&
-        document.documentElement.dataset.dayPhase === "night");
-    document.documentElement.dataset.theme = night ? "dark" : "light";
-    $("themeDay").setAttribute("aria-pressed", String(value === "day"));
-    $("themeRealistic").setAttribute(
-      "aria-pressed",
-      String(value === "realistic"),
-    );
-    $("themeNight").setAttribute(
-      "aria-pressed",
-      String(value === "night"),
-    );
-    if (!persist) return;
-    try {
-      localStorage.setItem("ojt-theme", value);
-      $("themeStatus").hidden = true;
-    } catch {
-      $("themeStatus").textContent =
-        "Theme changed, but this browser could not save your choice.";
-      $("themeStatus").hidden = false;
-    }
-  }
-  setTheme(theme);
-  $("themeDay").onclick = () => setTheme("day", true);
-  $("themeRealistic").onclick = () => setTheme("realistic", true);
-  $("themeNight").onclick = () => setTheme("night", true);
-  function updateSky() {
-    const now = new Date(),
-      hour =
-        now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600,
-      phase =
-        hour >= 5 && hour < 7
-          ? "dawn"
-          : hour >= 7 && hour < 17
-            ? hour >= 12
-              ? "afternoon"
-              : "day"
-            : hour >= 17 && hour < 19
-              ? "evening"
-              : "night",
-      daylight = hour >= 6 && hour < 18,
-      progress = daylight
-        ? (hour - 6) / 12
-        : ((hour - 18 + 24) % 24) / 12,
-      x = daylight ? 25 + progress * 50 : 75 - progress * 50,
-      y = 8 - Math.sin(Math.PI * progress) * 4;
-    document.documentElement.dataset.dayPhase = phase;
-    $("skyOrb").style.setProperty("--sky-x", `${x}%`);
-    $("skyOrb").style.setProperty("--sky-y", `${y}%`);
-    if (theme === "realistic") setTheme(theme);
-  }
-  updateSky();
-  setInterval(updateSky, 1000);
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
-  function activateTab(tab, focus = false) {
-    tabs.forEach((item) => {
-      const active = item === tab;
-      item.setAttribute("aria-selected", String(active));
-      item.tabIndex = active ? 0 : -1;
-      $(item.getAttribute("aria-controls")).hidden = !active;
-    });
-    if (focus) tab.focus();
-  }
-  tabs.forEach((tab, index) => {
-    tab.onclick = () => activateTab(tab);
-    tab.onkeydown = (event) => {
-      const next = {
-        ArrowRight: (index + 1) % tabs.length,
-        ArrowLeft: (index - 1 + tabs.length) % tabs.length,
-        Home: 0,
-        End: tabs.length - 1,
-      }[event.key];
-      if (next === undefined) return;
-      event.preventDefault();
-      activateTab(tabs[next], true);
-    };
-  });
-  document.querySelectorAll("[data-open-tab]").forEach((button) => {
-    button.onclick = () => activateTab($(button.dataset.openTab));
-  });
-  document.querySelector(".brand").onclick = (event) => {
-    event.preventDefault();
-    activateTab(tabs[0]);
-  };
+  const { worked, overlaps } = window.OjtTimeUtils;
   let entries = [],
     cfg = { req: 486, week: 5 },
     store,
@@ -126,15 +22,6 @@
     };
   const iso = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const mins = (t) => {
-    const [h, m] = t.split(":").map(Number);
-    return h * 60 + m;
-  };
-  const worked = (e) => {
-    let m = mins(e.tout) - mins(e.tin);
-    if (m < 0) m += 1440;
-    return m - e.brk;
-  };
   const hm = (m) => {
     const h = Math.floor(m / 60),
       r = Math.round(m % 60);
@@ -368,15 +255,18 @@
         li.append(div, s, act);
         ul.append(li);
       });
-    const no = entries
-      .filter(
-        (e) =>
-          e.photo === false &&
-          !e.photoReminderNotified &&
-          !photoOf(e.date),
-      )
-      .map((e) => e.date)
-      .sort();
+    const no = [
+      ...new Set(
+        entries
+          .filter(
+            (e) =>
+              e.photo === false &&
+              !e.photoReminderNotified &&
+              !photoOf(e.date),
+          )
+          .map((e) => e.date),
+      ),
+    ].sort();
     $("missing").hidden = !no.length;
     $("missing").textContent =
       `Photo reminder: ${no.length} logged ${no.length > 1 ? "days have" : "day has"} no photo yet (${no.slice(-3).map(nice).join("; ")}${no.length > 3 ? "; and earlier" : ""}). Add it under Weekly journal.`;
@@ -466,6 +356,16 @@
       return;
     }
     e.brk = Math.min(live.brk, Math.max(0, gross - 240));
+    if (entries.some((x) => overlaps(e, x))) {
+      $("msg").textContent =
+        "This shift overlaps another logged entry, so it was not saved.";
+      return;
+    }
+    if (
+      worked(e) > 16 * 60 &&
+      !confirm("This shift is over 16 hours. Save it anyway?")
+    )
+      return;
     if (await run(() => store.put("e" + live.start.toString(36), e))) {
       await run(() => store.del("live"));
       if (mine) reset();
@@ -495,8 +395,14 @@
     };
     const old = entries.find((x) => x.id === editing);
     if (old?.note) e.note = old.note;
+    if (old?.photoReminderNotified)
+      e.photoReminderNotified = old.photoReminderNotified;
     if (!e.date || !e.tin || !e.tout) {
       $("msg").textContent = "Fill in the date, time in and time out.";
+      return;
+    }
+    if (e.date > iso(new Date())) {
+      $("msg").textContent = "You cannot log a duty day in the future.";
       return;
     }
     if (e.brk < 0 || worked(e) <= 0) {
@@ -504,14 +410,16 @@
         "Time worked must be more than zero. Check your times and break.";
       return;
     }
-    if (
-      entries.some(
-        (x) => x.id !== editing && x.date === e.date && x.tin === e.tin,
-      )
-    ) {
-      $("msg").textContent = "You already logged this date and time in.";
+    if (entries.some((x) => x.id !== editing && overlaps(e, x))) {
+      $("msg").textContent =
+        "This shift overlaps another logged entry. Check the date and times.";
       return;
     }
+    if (
+      worked(e) > 16 * 60 &&
+      !confirm("This shift is over 16 hours. Save it anyway?")
+    )
+      return;
     const id =
       editing ||
       "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -872,7 +780,7 @@
   $("week2").onchange = () => renderDocs();
   $("recordWeek").onchange = () => render();
   try {
-    $("testing").checked = localStorage.getItem("ojt-testing") !== "off";
+    $("testing").checked = localStorage.getItem("ojt-testing") === "on";
   } catch (_) {}
   $("testing").onchange = () => {
     try {
@@ -880,151 +788,15 @@
     } catch (_) {}
     renderDocs();
   };
-  function zip(files) {
-    const table = [...Array(256)].map((_, n) => {
-      for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
-      return n >>> 0;
+  const makeDocx = () =>
+    window.OjtDocxExport({
+      days,
+      label,
+      tasksOf,
+      textFor,
+      media,
+      photoCaption,
     });
-    const crc = (b) => {
-      let c = ~0;
-      for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8);
-      return ~c >>> 0;
-    };
-    const le = (...f) =>
-      new Uint8Array(
-        f.flatMap(([v, n]) =>
-          [...Array(n)].map((_, i) => (v >>> (8 * i)) & 255),
-        ),
-      );
-    const out = [],
-      dir = [];
-    let at = 0;
-    for (const [name, body] of files) {
-      const n = new TextEncoder().encode(name),
-        b = typeof body === "string" ? new TextEncoder().encode(body) : body;
-      const meta = [
-        [20, 2],
-        [0, 2],
-        [0, 2],
-        [0, 2],
-        [33, 2],
-        [crc(b), 4],
-        [b.length, 4],
-        [b.length, 4],
-        [n.length, 2],
-        [0, 2],
-      ];
-      out.push(le([0x04034b50, 4], ...meta), n, b);
-      dir.push(
-        le(
-          [0x02014b50, 4],
-          [20, 2],
-          ...meta,
-          [0, 2],
-          [0, 2],
-          [0, 2],
-          [0, 4],
-          [at, 4],
-        ),
-        n,
-      );
-      at += 30 + n.length + b.length;
-    }
-    const size = dir.reduce((a, x) => a + x.length, 0);
-    return new Blob(
-      [
-        ...out,
-        ...dir,
-        le(
-          [0x06054b50, 4],
-          [0, 2],
-          [0, 2],
-          [files.length, 2],
-          [files.length, 2],
-          [size, 4],
-          [at, 4],
-          [0, 2],
-        ),
-      ],
-      {
-        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      },
-    );
-  }
-  function makeDocx() {
-    const all = days(),
-      pics = [],
-      ns = "http://schemas.openxmlformats.org/";
-    const x = (s) =>
-      String(s)
-        .replace(/[\x00-\x08\x0b-\x1f]/g, "")
-        .replace(
-          /[&<>"]/g,
-          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
-        );
-    const para = (t, style) =>
-      `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ""}<w:r><w:t xml:space="preserve">${x(t)}</w:t></w:r></w:p>`;
-    const image = (m) => {
-      pics.push(m);
-      const n = pics.length,
-        k = Math.min(4572000 / m.w, 3657600 / m.h),
-        cx = Math.round(m.w * k),
-        cy = Math.round(m.h * k);
-      return `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="Photo ${n}"/><a:graphic><a:graphicData uri="${ns}drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="photo${n}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img${n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
-    };
-    let body = para("OJT Documentation", "Title");
-    for (const d of all) {
-      body += para(label(d, all), "Heading1");
-      const t = tasksOf(d),
-        text = textFor(d);
-      if (t.length) body += para("Activities: " + t.join(", "));
-      if (text) body += para(text);
-      media
-        .filter((m) => m.kind === "photo" && m.date === d)
-        .forEach(
-          (m) => (body += image(m) + para(photoCaption(d))),
-        );
-    }
-    const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-    const style = (id, name, sz) =>
-      `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="${sz}"/></w:rPr></w:style>`;
-    const rel = (id, type, target) =>
-      `<Relationship Id="${id}" Type="${ns}officeDocument/2006/relationships/${type}" Target="${target}"/>`;
-    const rels = (r) =>
-      `${head}<Relationships xmlns="${ns}package/2006/relationships">${r}</Relationships>`;
-    const main =
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.";
-    return zip([
-      [
-        "[Content_Types].xml",
-        `${head}<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="${main}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${main}styles+xml"/></Types>`,
-      ],
-      ["_rels/.rels", rels(rel("r1", "officeDocument", "word/document.xml"))],
-      [
-        "word/_rels/document.xml.rels",
-        rels(
-          rel("st", "styles", "styles.xml") +
-            pics
-              .map((_, i) =>
-                rel("img" + (i + 1), "image", `media/photo${i + 1}.jpg`),
-              )
-              .join(""),
-        ),
-      ],
-      [
-        "word/styles.xml",
-        `${head}<w:styles xmlns:w="${ns}wordprocessingml/2006/main">${style("Title", "Title", 40)}${style("Heading1", "heading 1", 28)}</w:styles>`,
-      ],
-      [
-        "word/document.xml",
-        `${head}<w:document xmlns:w="${ns}wordprocessingml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships" xmlns:wp="${ns}drawingml/2006/wordprocessingDrawing" xmlns:a="${ns}drawingml/2006/main" xmlns:pic="${ns}drawingml/2006/picture"><w:body>${body}</w:body></w:document>`,
-      ],
-      ...pics.map((m, i) => [
-        `word/media/photo${i + 1}.jpg`,
-        Uint8Array.from(atob(m.data.split(",")[1]), (c) => c.charCodeAt(0)),
-      ]),
-    ]);
-  }
   $("export").onclick = async () => {
     $("docMsg").textContent = "";
     try {
@@ -1378,11 +1150,7 @@
       }
       const { start, end } = shiftHours();
       const d = new Date(cfg.since + "T00:00");
-      for (
-        let i = 0;
-        i < 200 && iso(d) <= iso(now);
-        i++, d.setDate(d.getDate() + 1)
-      ) {
+      for (; iso(d) <= iso(now); d.setDate(d.getDate() + 1)) {
         const day = iso(d);
         if (
           autoDay(day) &&
@@ -1439,11 +1207,13 @@
       await run(() => store.del("live"));
   };
   // on Friday, once the shift is over, download the journal one time
-  let offering = false;
+  let offering = false,
+    offeredWeek = "";
   async function offerJournal() {
     const week = monday(today());
     if (
       offering ||
+      offeredWeek === week ||
       !cfg.auto ||
       !dl ||
       !formFile() ||
@@ -1454,16 +1224,24 @@
       return;
     try {
       if (localStorage.getItem("ojt-journal") === week) return;
-      localStorage.setItem("ojt-journal", week);
     } catch (_) {
       return;
     }
     offering = true;
     try {
       await dl.save(await fillForm(formFile(), week));
+      offeredWeek = week;
     } catch (_) {
       $("docMsg").textContent =
         "Your weekly journal is ready. Tap Download weekly journal.";
+      offering = false;
+      return;
+    }
+    try {
+      localStorage.setItem("ojt-journal", week);
+    } catch (_) {
+      $("docMsg").textContent =
+        "Journal downloaded, but this browser could not remember that it was offered.";
     }
     offering = false;
   }
