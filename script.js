@@ -213,14 +213,15 @@
     const ul = $("list");
     const recordWeek = $("recordWeek"),
       weekOptions = recordWeeks(),
-      selectedWeek = recordWeek.value;
+      selectedWeek = pendingRecordWeek || recordWeek.value;
     recordWeek.textContent = "";
     weekOptions.forEach((week) =>
       recordWeek.add(new Option(`Week ${weekNumber(week)} (from ${nice(week)})`, week)),
     );
-    recordWeek.value = weekOptions.includes(selectedWeek)
-      ? selectedWeek
-      : monday(today());
+    if (weekOptions.includes(selectedWeek)) {
+      recordWeek.value = selectedWeek;
+      if (pendingRecordWeek) pendingRecordWeek = null;
+    } else recordWeek.value = monday(today());
     recordWeek.disabled = !store;
     const visibleEntries = entries.filter(
       (entry) => monday(entry.date) === recordWeek.value,
@@ -365,7 +366,8 @@
   $("cancel").onclick = reset;
   let pendingManual = null,
     confirmedOvernight = false,
-    confirmedManualOver16 = false;
+    confirmedManualOver16 = false,
+    pendingRecordWeek = null;
   const clockTime = (d) =>
     `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   let pendingTimerEntry = null;
@@ -620,15 +622,16 @@
       editing ||
       "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     $("save").disabled = true;
-    $("recordWeek").value = monday(e.date);
+    pendingRecordWeek = monday(e.date);
     if (old && old.date !== e.date && cfg.auto && old.date >= cfg.since)
       await saveSettings({ skip: [...cfg.skip, old.date] });
-    if (await run(() => store.put(id, e))) {
+    const saved = await run(() => store.put(id, e));
+    if (saved) {
       if (photoStore && media.some((m) => m.id === "tasks-" + e.date))
         await run(() => photoStore.del("tasks-" + e.date));
       render();
       reset();
-    }
+    } else pendingRecordWeek = null;
     $("save").disabled = false;
   };
   $("manualConfirmOvernight").onclick = () => {
