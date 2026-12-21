@@ -919,8 +919,8 @@
     Object.fromEntries(
       Array.from({ length: localStorage.length }, (_, i) => {
         const key = localStorage.key(i);
-        return [key, localStorage.getItem(key)];
-      }),
+        return key === "ojt-ai" ? null : [key, localStorage.getItem(key)];
+      }).filter(Boolean),
     );
   function showLastBackup() {
     let value;
@@ -1201,10 +1201,67 @@
     };
   }
   function replaceLocalStorage(values) {
+    const ai = localStorage.getItem("ojt-ai");
     localStorage.clear();
     for (const [key, value] of Object.entries(values))
-      localStorage.setItem(key, value);
+      if (key !== "ojt-ai") localStorage.setItem(key, value);
+    if (ai !== null) localStorage.setItem("ojt-ai", ai);
   }
+  const aiConfig = () => {
+    try {
+      const value = JSON.parse(localStorage.getItem("ojt-ai") || "null");
+      return value &&
+        typeof value.key === "string" &&
+        typeof value.model === "string"
+        ? value
+        : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  const aiModelPattern = /^[A-Za-z0-9._-]{1,60}$/;
+  const aiStatus = $("aiStatus");
+  const aiKeyInput = $("aiKey");
+  const aiModelInput = $("aiModel");
+  const savedAi = aiConfig();
+  if (savedAi) {
+    aiModelInput.value = savedAi.model;
+    aiStatus.textContent = "AI key saved in this browser.";
+  } else {
+    aiModelInput.value = "gemini-2.5-flash";
+    aiStatus.textContent = "AI descriptions are not configured.";
+  }
+  $("aiSave").onclick = () => {
+    const key = aiKeyInput.value;
+    const model = aiModelInput.value.trim();
+    if (!key) {
+      aiStatus.textContent = "Enter an API key.";
+      return;
+    }
+    if (!aiModelPattern.test(model)) {
+      aiStatus.textContent = "Use a valid model name.";
+      return;
+    }
+    try {
+      localStorage.setItem("ojt-ai", JSON.stringify({ key, model }));
+      aiKeyInput.value = "";
+      aiStatus.textContent = "AI key saved in this browser.";
+      renderDocs();
+    } catch (_) {
+      aiStatus.textContent = "AI settings could not be saved.";
+    }
+  };
+  $("aiRemove").onclick = () => {
+    try {
+      localStorage.removeItem("ojt-ai");
+      aiKeyInput.value = "";
+      aiModelInput.value = "gemini-2.5-flash";
+      aiStatus.textContent = "AI descriptions are not configured.";
+      renderDocs();
+    } catch (_) {
+      aiStatus.textContent = "AI settings could not be removed.";
+    }
+  };
   // ---- Documentation: photos, day labels, descriptions, Google Docs export ----
   let media = [],
     photoStore = null;
@@ -1251,6 +1308,28 @@
   }
   const textFor = (d) =>
     media.find((m) => m.id === "desc-" + d)?.text ?? describe(d);
+  const cleanAiText = (text) => {
+    let cleaned = String(text || "")
+      .replace(/```/g, "")
+      .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+      .replace(/^[ \t]*[-+*][ \t]+/gm, "")
+      .replace(/(\*\*|__|\*|_|~~|`)/g, "")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/^\s*[>]+\s?/gm, "")
+      .trim();
+    cleaned = cleaned.replace(/^(["'\u201c\u201d\u2018\u2019]+)([\s\S]*)(["'\u201c\u201d\u2018\u2019]+)$/u, "$2").trim();
+    const terminals = cleaned.match(/[.!?]+(?=(?:["'\u201c\u201d\u2018\u2019)\]]*\s*$|["'\u201c\u201d\u2018\u2019)\]]*\s))/g);
+    const exactlyTwo = terminals?.length === 2 &&
+      /^[^.!?]+[.!?](?:["'\u201c\u201d\u2018\u2019)\]]*\s+)[^.!?]+[.!?](?:["'\u201c\u201d\u2018\u2019)\]]*\s*)$/u.test(cleaned);
+    return exactlyTwo && cleaned.length <= 600 ? cleaned : null;
+  };
+  const previousDescriptions = (d) =>
+    media
+      .filter((m) => m.kind === "desc" && m.date !== d && typeof m.text === "string")
+      .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+      .slice(0, 3)
+      .map((m) => m.text)
+      .join(" ");
   // a week's journal opens on Friday once that day's shift has ended
   function ready(week) {
     const now = new Date(),
@@ -1354,6 +1433,112 @@
           );
         };
         card.append(checks, area);
+        const ai = aiConfig();
+        if (ai && ai.key && [...checks.querySelectorAll("input:checked")].length) {
+          const aiButton = make("button", {
+            type: "button",
+            textContent: "Write with AI",
+          });
+          aiButton.dataset.aiDesc = d;
+          const aiMessage = make("p", { className: "mute", role: "status" });
+          aiButton.onclick = async () => {
+            aiButton.disabled = true;
+            aiButton.textContent = "Writing…";
+            aiMessage.textContent = "";
+            const checkedTasks = [...checks.querySelectorAll("input:checked")].map(
+              (x) => x.value,
+            );
+            const hours = entries
+              .filter((e) => e.date === d)
+              .reduce((total, e) => total + worked(e), 0);
+            const prompt =
+              "Write exactly 2 sentences in first person, past tense, for an on-the-job training journal. Activities done today: " +
+              checkedTasks.join(", ") +
+              ". Hours rendered: " +
+              hm(hours) +
+              ". Use only these facts. Do not invent tools, names, clients, results or numbers. Plain professional English, no bullet points, no quotes. Vary the wording from these previous descriptions: " +
+              (previousDescriptions(d) || "none") +
+              ".";
+            const controller = new AbortController();
+            let timedOut = false;
+            const timer = setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+            }, 15000);
+            try {
+              const response = await fetch(
+                "https://generativelanguage.googleapis.com/v1beta/models/" +
+                  encodeURIComponent(ai.model) +
+                  ":generateContent",
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": ai.key,
+                  },
+                  body: JSON.stringify({
+                    contents: [{ parts: [{ text: prompt }] }],
+                  }),
+                  signal: controller.signal,
+                },
+              );
+              if (!response.ok) {
+                clearTimeout(timer);
+                aiMessage.textContent =
+                  [400, 401, 403, 429].includes(response.status)
+                    ? response.status === 429
+                      ? "Too many requests (429)."
+                      : `Request failed (${response.status}).`
+                    : `Request failed (${response.status}).`;
+                aiButton.disabled = false;
+                aiButton.textContent = "Write with AI";
+                return;
+              }
+              let data;
+              try {
+                data = await response.json();
+                clearTimeout(timer);
+              } catch (_) {
+                clearTimeout(timer);
+                aiMessage.textContent = "AI reply was not usable.";
+                aiButton.disabled = false;
+                aiButton.textContent = "Write with AI";
+                return;
+              }
+              const parts = data?.candidates?.[0]?.content?.parts;
+              const text = Array.isArray(parts)
+                ? parts.map((part) => part?.text || "").join("")
+                : "";
+              const cleaned = cleanAiText(text);
+              if (!cleaned) {
+                aiMessage.textContent =
+                  "AI reply was not exactly 2 sentences.";
+                aiButton.disabled = false;
+                aiButton.textContent = "Write with AI";
+                return;
+              }
+              try {
+                await photoStore.put("desc-" + d, {
+                  kind: "desc",
+                  date: d,
+                  text: cleaned,
+                });
+              } catch (_) {
+                aiMessage.textContent = "Could not save AI description.";
+                aiButton.disabled = false;
+                aiButton.textContent = "Write with AI";
+              }
+            } catch (_) {
+              clearTimeout(timer);
+              aiMessage.textContent = timedOut
+                ? "Request timed out."
+                : "Network error.";
+              aiButton.disabled = false;
+              aiButton.textContent = "Write with AI";
+            }
+          };
+          card.append(aiButton, aiMessage);
+        }
         const p = photoOf(d);
         if (p) {
           const x = make("button", {
@@ -1395,7 +1580,10 @@
         restore?.focus();
       } else if (activeSlot && activeTag === "BUTTON") {
         [...box.querySelectorAll("button")]
-          .find((button) => button.closest(".slot")?.dataset.date === activeSlot)
+          .find((button) =>
+            button.closest(".slot")?.dataset.date === activeSlot &&
+            (active.dataset.aiDesc ? button.dataset.aiDesc : true),
+          )
           ?.focus();
       }
     }
