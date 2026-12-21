@@ -145,6 +145,7 @@
                   <div class="row">
                     <button type="button" id="confirmOver16">Save anyway</button>
                     <button type="button" id="cancelOver16">Cancel</button>
+                    <button type="button" id="capOver16">Save capped at 16h</button>
                   </div>
                 </div>
                 <div id="overnightPrompt" hidden>
@@ -190,6 +191,20 @@
               <div class="row form-actions">
                 <button class="main" id="save" disabled>Add hours</button>
                 <button type="button" id="cancel" hidden>Cancel edit</button>
+              </div>
+              <div id="manualOvernightPrompt" hidden>
+                <p>This looks like an overnight shift. Save anyway?</p>
+                <div class="row">
+                  <button type="button" id="manualConfirmOvernight">Save anyway</button>
+                  <button type="button" id="manualCancelOvernight">Cancel</button>
+                </div>
+              </div>
+              <div id="manualOver16Prompt" hidden>
+                <p>This shift is over 16 hours. Save it anyway?</p>
+                <div class="row">
+                  <button type="button" id="manualConfirmOver16">Save anyway</button>
+                  <button type="button" id="manualCancelOver16">Cancel</button>
+                </div>
               </div>
             </form>
             <p id="msg" role="alert"></p>

@@ -364,7 +364,8 @@
   }
   $("cancel").onclick = reset;
   let pendingManual = null,
-    confirmedOvernight = false;
+    confirmedOvernight = false,
+    confirmedManualOver16 = false;
   const clockTime = (d) =>
     `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   let pendingTimerEntry = null;
@@ -488,6 +489,9 @@
   };
   $("cancelOver16").onclick = () => {
     $("over16Prompt").hidden = true;
+    pendingTimerEntry = null;
+  };
+  $("capOver16").onclick = async () => {
     if (pendingTimerEntry?.entry) {
       const excess = worked(pendingTimerEntry.entry) - 16 * 60;
       if (excess > 0)
@@ -495,8 +499,15 @@
           0,
           Number(pendingTimerEntry.entry.brk) + excess,
         );
-      saveTimerEntry(pendingTimerEntry.entry);
+      await saveTimerEntry(pendingTimerEntry.entry);
     }
+    $("over16Prompt").hidden = true;
+  };
+  $("confirmOvernight").onclick = () => {
+    $("overnightPrompt").hidden = true;
+  };
+  $("cancelOvernight").onclick = () => {
+    $("overnightPrompt").hidden = true;
   };
   $("clockIn").onclick = $("clockOut").onclick = async () => {
     busy = true;
@@ -572,7 +583,7 @@
       !confirmedOvernight
     ) {
       pendingManual = e;
-      $("overnightPrompt").hidden = false;
+      $("manualOvernightPrompt").hidden = false;
       return;
     }
     confirmedOvernight = false;
@@ -599,40 +610,51 @@
         return;
       }
     }
-    if (worked(e) > 16 * 60) {
-      if (
-        confirm("This shift is over 16 hours. Save it anyway?")
-      ) {
-        // Save as entered.
-      } else {
-        e.brk = Math.max(0, Number(e.brk) + worked(e) - 16 * 60);
-      }
+    if (worked(e) > 16 * 60 && !confirmedManualOver16) {
+      pendingManual = e;
+      $("manualOver16Prompt").hidden = false;
+      return;
     }
+    confirmedManualOver16 = false;
     const id =
       editing ||
       "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     $("save").disabled = true;
+    $("recordWeek").value = monday(e.date);
     if (old && old.date !== e.date && cfg.auto && old.date >= cfg.since)
       await saveSettings({ skip: [...cfg.skip, old.date] });
     if (await run(() => store.put(id, e))) {
       if (photoStore && media.some((m) => m.id === "tasks-" + e.date))
         await run(() => photoStore.del("tasks-" + e.date));
-      $("recordWeek").value = monday(e.date);
+      render();
       reset();
     }
     $("save").disabled = false;
   };
-  $("confirmOvernight").onclick = () => {
+  $("manualConfirmOvernight").onclick = () => {
     if (!pendingManual) return;
-    $("overnightPrompt").hidden = true;
+    $("manualOvernightPrompt").hidden = true;
     pendingManual = null;
     confirmedOvernight = true;
     $("f").dispatchEvent(
       new Event("submit", { bubbles: true, cancelable: true }),
     );
   };
-  $("cancelOvernight").onclick = () => {
-    $("overnightPrompt").hidden = true;
+  $("manualCancelOvernight").onclick = () => {
+    $("manualOvernightPrompt").hidden = true;
+    pendingManual = null;
+  };
+  $("manualConfirmOver16").onclick = () => {
+    if (!pendingManual) return;
+    $("manualOver16Prompt").hidden = true;
+    pendingManual = null;
+    confirmedManualOver16 = true;
+    $("f").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+  };
+  $("manualCancelOver16").onclick = () => {
+    $("manualOver16Prompt").hidden = true;
     pendingManual = null;
   };
   const saveCfg = () => {
