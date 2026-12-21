@@ -1,9 +1,50 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const { worked, overlaps } = window.OjtTimeUtils;
+  const overviewMessage = (text = "") => {
+    $("overviewMsg").textContent = text;
+  };
+  const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
+  const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  const validDate = (value) => {
+    if (typeof value !== "string" || !datePattern.test(value)) return false;
+    const [year, month, day] = value.split("-").map(Number);
+    const d = new Date(year, month - 1, day);
+    return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
+  };
+  const validRecord = (value) =>
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    validDate(value.date) &&
+    typeof value.tin === "string" &&
+    timePattern.test(value.tin) &&
+    typeof value.tout === "string" &&
+    timePattern.test(value.tout) &&
+    typeof value.brk === "number" &&
+    Number.isFinite(value.brk) &&
+    value.brk >= 0;
+  const recordProblem = (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      return "malformed record";
+    const problems = [];
+    if (!validDate(value.date)) problems.push("invalid date");
+    if (typeof value.tin !== "string" || !timePattern.test(value.tin))
+      problems.push("invalid time in");
+    if (typeof value.tout !== "string" || !timePattern.test(value.tout))
+      problems.push("invalid time out");
+    if (
+      typeof value.brk !== "number" ||
+      !Number.isFinite(value.brk) ||
+      value.brk < 0
+    )
+      problems.push("invalid break");
+    return problems.join(", ") || "invalid record";
+  };
   let entries = [],
     cfg = { req: 486, week: 5 },
     store,
+    overviewCorruption = "",
     editing = null,
     armed = null,
     live = null,
@@ -137,6 +178,7 @@
       $("clockIn").disabled = !!live;
       $("clockOut").disabled = !live;
     }
+    $("discardTimer").hidden = !live;
   }
   function updateEstimate() {
     const now = Date.now();
@@ -173,8 +215,8 @@
       weekOptions = recordWeeks(),
       selectedWeek = recordWeek.value;
     recordWeek.textContent = "";
-    weekOptions.forEach((week, i) =>
-      recordWeek.add(new Option(`Week ${i + 1} (from ${nice(week)})`, week)),
+    weekOptions.forEach((week) =>
+      recordWeek.add(new Option(`Week ${weekNumber(week)} (from ${nice(week)})`, week)),
     );
     recordWeek.value = weekOptions.includes(selectedWeek)
       ? selectedWeek
@@ -203,13 +245,13 @@
           t.textContent = did;
           div.append(t);
         }
-        const has = e.photo || !!photoOf(e.date);
-        if (e.photo !== undefined || has) {
+        const has = !!photoOf(e.date);
+        if (has || e.photo !== undefined) {
           const ph = document.createElement("p");
           ph.className = has ? "mute" : "warn";
           ph.textContent = has ? "Photo taken" : "No photo yet";
           div.append(ph);
-          if (!has && e.photo === false) {
+          if (!has) {
             if (e.photoReminderNotified) {
               const status = document.createElement("p");
               status.className = "mute";
@@ -260,7 +302,6 @@
         entries
           .filter(
             (e) =>
-              e.photo === false &&
               !e.photoReminderNotified &&
               !photoOf(e.date),
           )
@@ -297,6 +338,9 @@
   function reset() {
     editing = null;
     $("date").value = iso(new Date());
+    $("tin").value = "08:00";
+    $("tout").value = "17:00";
+    $("brk").value = "60";
     tasks().forEach((c) => (c.checked = false));
     $("photo").checked = false;
     tip();
@@ -307,17 +351,39 @@
   async function run(fn) {
     try {
       $("msg").textContent = "";
+      overviewMessage();
       await fn();
       return true;
     } catch (err) {
-      $("msg").textContent =
+      const message =
         "That change was not saved. Check your connection and try again.";
+      $("msg").textContent = message;
+      overviewMessage(message);
       return false;
     }
   }
   $("cancel").onclick = reset;
+  let pendingManual = null,
+    confirmedOvernight = false;
   const clockTime = (d) =>
     `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  let pendingTimerEntry = null;
+  async function saveTimerEntry(e) {
+    if (entries.some((x) => overlaps(e, x))) {
+      const message =
+        "This shift overlaps another logged entry, so it was not saved.";
+      $("msg").textContent = message;
+      overviewMessage(message);
+      return;
+    }
+    if (await run(() => store.put("e" + live.start.toString(36), e))) {
+      await run(() => store.del("live"));
+      if (pendingTimerEntry?.mine) reset();
+      pendingTimerEntry = null;
+      $("longTimerPrompt").hidden = true;
+      $("over16Prompt").hidden = true;
+    }
+  }
   async function toggle() {
     const now = new Date();
     $("glass").classList.toggle("flip");
@@ -330,6 +396,19 @@
       );
     const start = new Date(live.start),
       mine = !editing;
+    if (now - start >= 864e5) {
+      const shiftEnd =
+        Number.isFinite(Number(live.end)) && Number(live.end) >= 0
+          ? `${String(live.end).padStart(2, "0")}:00`
+          : "17:00";
+      $("longTimerOut").value = shiftEnd;
+      $("longTimerPrompt").hidden = false;
+      pendingTimerEntry = { mine };
+      overviewMessage(
+        "This timer has been running over 24 hours. Enter your real time out below.",
+      );
+      return;
+    }
     const e = {
       date: iso(start),
       tin: clockTime(start),
@@ -343,40 +422,102 @@
       photo: mine && $("photo").checked,
     };
     const gross = worked(e);
-    if (now - start >= 864e5) {
-      await run(() => store.del("live"));
-      $("msg").textContent =
-        "That timer ran over 24 hours, so it was not saved. Log the day by hand below.";
-      return;
-    }
     if (gross < 1) {
       await run(() => store.del("live"));
-      $("msg").textContent =
-        "Less than a minute on duty, so nothing was saved.";
+      const message = "Less than a minute on duty, so nothing was saved.";
+      $("msg").textContent = message;
+      overviewMessage(message);
       return;
     }
     e.brk = Math.min(live.brk, Math.max(0, gross - 240));
     if (entries.some((x) => overlaps(e, x))) {
-      $("msg").textContent =
+      const message =
         "This shift overlaps another logged entry, so it was not saved.";
+      $("msg").textContent = message;
+      overviewMessage(message);
       return;
     }
-    if (
-      worked(e) > 16 * 60 &&
-      !confirm("This shift is over 16 hours. Save it anyway?")
-    )
+    if (worked(e) > 16 * 60) {
+      pendingTimerEntry = { entry: e, mine };
+      $("over16Prompt").hidden = false;
       return;
-    if (await run(() => store.put("e" + live.start.toString(36), e))) {
-      await run(() => store.del("live"));
-      if (mine) reset();
     }
+    await saveTimerEntry(e);
   }
+  $("saveLongTimer").onclick = async () => {
+    if (!live || !pendingTimerEntry) return;
+    const out = $("longTimerOut").value,
+      start = new Date(live.start);
+    if (!timePattern.test(out)) {
+      overviewMessage("Enter a valid real time out.");
+      return;
+    }
+    const e = {
+      date: iso(start),
+      tin: clockTime(start),
+      tout: out,
+      brk: 0,
+      tasks: pendingTimerEntry.mine
+        ? tasks()
+            .filter((c) => c.checked)
+            .map((c) => c.value)
+        : [],
+      photo: pendingTimerEntry.mine && $("photo").checked,
+    };
+    const gross = worked(e);
+    if (gross < 1) {
+      overviewMessage("The entered time out must be after time in.");
+      return;
+    }
+    e.brk = Math.min(live.brk || 0, Math.max(0, gross - 240));
+    if (worked(e) > 16 * 60) {
+      pendingTimerEntry.entry = e;
+      $("over16Prompt").hidden = false;
+      return;
+    }
+    await saveTimerEntry(e);
+  };
+  $("cancelLongTimer").onclick = () => {
+    $("longTimerPrompt").hidden = true;
+    pendingTimerEntry = null;
+    overviewMessage();
+  };
+  $("confirmOver16").onclick = async () => {
+    if (pendingTimerEntry?.entry) await saveTimerEntry(pendingTimerEntry.entry);
+    $("over16Prompt").hidden = true;
+  };
+  $("cancelOver16").onclick = () => {
+    $("over16Prompt").hidden = true;
+    if (pendingTimerEntry?.entry) {
+      const excess = worked(pendingTimerEntry.entry) - 16 * 60;
+      if (excess > 0)
+        pendingTimerEntry.entry.brk = Math.max(
+          0,
+          Number(pendingTimerEntry.entry.brk) + excess,
+        );
+      saveTimerEntry(pendingTimerEntry.entry);
+    }
+  };
   $("clockIn").onclick = $("clockOut").onclick = async () => {
     busy = true;
     $("clockIn").disabled = $("clockOut").disabled = true;
     await toggle();
     busy = false;
     paint();
+  };
+  $("discardTimer").onclick = () => {
+    $("discardConfirm").hidden = false;
+  };
+  $("cancelDiscard").onclick = () => {
+    $("discardConfirm").hidden = true;
+  };
+  $("confirmDiscard").onclick = async () => {
+    if (await run(() => store.del("live"))) {
+      live = null;
+      stored = null;
+      $("discardConfirm").hidden = true;
+      paint();
+    }
   };
   setInterval(tick, 1000);
   $("photo").onchange = tip;
@@ -405,21 +546,68 @@
       $("msg").textContent = "You cannot log a duty day in the future.";
       return;
     }
-    if (e.brk < 0 || worked(e) <= 0) {
+    const rawMinutes = (() => {
+      let m = $("tout").value.split(":").map(Number);
+      const out = m[0] * 60 + m[1];
+      m = $("tin").value.split(":").map(Number);
+      const start = m[0] * 60 + m[1];
+      return out >= start ? out - start : out + 1440 - start;
+    })();
+    e.brk = rawMinutes > 240 ? e.brk : 0;
+    if (e.brk < 0 || rawMinutes - e.brk <= 0) {
       $("msg").textContent =
         "Time worked must be more than zero. Check your times and break.";
       return;
     }
+    if (
+      e.date === iso(new Date()) &&
+      new Date(`${e.date}T${e.tout}:00`).getTime() > Date.now()
+    ) {
+      $("msg").textContent =
+        "For today, time out cannot be later than the current time.";
+      return;
+    }
+    if (
+      $("tout").value < $("tin").value &&
+      !confirmedOvernight
+    ) {
+      pendingManual = e;
+      $("overnightPrompt").hidden = false;
+      return;
+    }
+    confirmedOvernight = false;
     if (entries.some((x) => x.id !== editing && overlaps(e, x))) {
       $("msg").textContent =
         "This shift overlaps another logged entry. Check the date and times.";
       return;
     }
-    if (
-      worked(e) > 16 * 60 &&
-      !confirm("This shift is over 16 hours. Save it anyway?")
-    )
-      return;
+    if (live) {
+      const manualStart = new Date(`${e.date}T${e.tin}:00`).getTime();
+      const manualEnd = new Date(`${e.date}T${e.tout}:00`).getTime();
+      const timerStart = Number(live.start);
+      const timerEnd = Date.now();
+      if (
+        Number.isFinite(manualStart) &&
+        Number.isFinite(manualEnd) &&
+        manualStart < timerEnd &&
+        manualEnd > timerStart
+      ) {
+        const message =
+          "This manual entry overlaps the running timer. Adjust the entry or discard the timer first.";
+        $("msg").textContent = message;
+        overviewMessage(message);
+        return;
+      }
+    }
+    if (worked(e) > 16 * 60) {
+      if (
+        confirm("This shift is over 16 hours. Save it anyway?")
+      ) {
+        // Save as entered.
+      } else {
+        e.brk = Math.max(0, Number(e.brk) + worked(e) - 16 * 60);
+      }
+    }
     const id =
       editing ||
       "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -429,12 +617,28 @@
     if (await run(() => store.put(id, e))) {
       if (photoStore && media.some((m) => m.id === "tasks-" + e.date))
         await run(() => photoStore.del("tasks-" + e.date));
+      $("recordWeek").value = monday(e.date);
       reset();
     }
     $("save").disabled = false;
   };
+  $("confirmOvernight").onclick = () => {
+    if (!pendingManual) return;
+    $("overnightPrompt").hidden = true;
+    pendingManual = null;
+    confirmedOvernight = true;
+    $("f").dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+  };
+  $("cancelOvernight").onclick = () => {
+    $("overnightPrompt").hidden = true;
+    pendingManual = null;
+  };
   const saveCfg = () => {
-    const r = Number($("req").value);
+    const entered = Number($("req").value);
+    const r = Math.min(2000, Math.max(1, Number.isFinite(entered) ? entered : cfg.req));
+    $("req").value = r;
     if (!(r > 0)) {
       $("req").value = cfg.req;
       return;
@@ -491,44 +695,143 @@
       skip: [],
       ...docs.find((d) => d.id === "settings"),
     };
+    cfg.req = Math.min(
+      2000,
+      Math.max(1, Number.isFinite(Number(cfg.req)) ? Number(cfg.req) : 486),
+    );
     stored = docs.find((d) => d.id === "live") || null;
     live = stored || autoLive();
-    entries = docs.filter((d) => d.id !== "settings" && d.id !== "live");
+    const invalid = [];
+    entries = docs.filter((d) => {
+      if (d.id === "settings" || d.id === "live") return false;
+      if (validRecord(d)) return true;
+      invalid.push(`${d.id || "(unknown)"}: ${recordProblem(d)}`);
+      return false;
+    });
+    $("overviewWarning").textContent =
+      (overviewCorruption ? overviewCorruption + " " : "") +
+      (invalid.length
+        ? "Invalid attendance records were skipped: " + invalid.join("; ")
+        : "");
+    $("overviewWarning").hidden = !$("overviewWarning").textContent;
+    if (invalid.length) {
+      $("overviewWarning").hidden = false;
+    }
     for (const k of ["save", "req", "week"]) $(k).disabled = false;
     render();
   }
   function local() {
     const K = "ojt-hours";
-    let m = {};
-    try {
-      m = JSON.parse(localStorage.getItem(K)) || {};
-    } catch (_) {}
-    const flush = () => {
-      localStorage.setItem(K, JSON.stringify(m));
+    const readLocal = () => {
+      let raw;
+      try {
+        raw = localStorage.getItem(K);
+      } catch (e) {
+        overviewCorruption =
+          "Local storage could not be read: " + (e?.message || "storage error.");
+        overviewMessage("Local storage is unavailable.");
+        return {};
+      }
+      if (raw === null) return {};
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+          throw new Error("root value is not an object");
+        overviewCorruption = "";
+        return parsed;
+      } catch (_) {
+        const key = "ojt-hours-corrupt-" + Date.now();
+        try {
+          localStorage.setItem(key, raw);
+          localStorage.removeItem(K);
+        } catch (e) {
+          overviewCorruption =
+            "Corrupted data could not be preserved: " +
+            (e?.message || "storage error.");
+        }
+        overviewCorruption =
+          (overviewCorruption ? overviewCorruption + " " : "") +
+          "Corrupted ojt-hours data was kept under " +
+          key +
+          " and removed from the active key.";
+        return {};
+      }
+    };
+    let m = readLocal();
+    const applyLocal = () => {
+      m = readLocal();
       apply(Object.entries(m).map(([id, v]) => ({ ...v, id })));
+    };
+    const flush = (next) => {
+      try {
+        localStorage.setItem(K, JSON.stringify(next));
+        apply(Object.entries(next).map(([id, v]) => ({ ...v, id })));
+      } catch (e) {
+        overviewMessage(
+          "Local storage could not be written: " +
+            (e?.message || "storage error."),
+        );
+        throw e;
+      }
     };
     store = {
       put: async (id, v) => {
-        m[id] = v;
-        flush();
+        const latest = readLocal();
+        latest[id] = v;
+        flush(latest);
+        m = latest;
       },
       del: async (id) => {
-        delete m[id];
-        flush();
+        const latest = readLocal();
+        delete latest[id];
+        flush(latest);
+        m = latest;
       },
     };
+    window.addEventListener("storage", (event) => {
+      if (event.key === K || event.key === null) applyLocal();
+    });
     setupBackup();
-    const req = indexedDB.open("ojt-docs", 1);
+    let req;
+    try {
+      req = indexedDB.open("ojt-docs", 1);
+    } catch (e) {
+      const message =
+        "IndexedDB could not be opened: " + (e?.message || "storage error.");
+      $("backupMessage").textContent = message;
+      $("docMsg").textContent =
+        "Photos and journal storage are unavailable because IndexedDB could not be opened.";
+      $("sum").textContent = "Loading your log… could not complete.";
+      overviewMessage(message);
+      apply(Object.entries(m).map(([id, v]) => ({ ...v, id })));
+      return;
+    }
     req.onupgradeneeded = () =>
       req.result.createObjectStore("m", { keyPath: "id" });
     req.onsuccess = () => {
       const idb = req.result;
       const load = () => {
-        const g = idb.transaction("m").objectStore("m").getAll();
-        g.onsuccess = () => {
-          media = g.result;
-          render();
-        };
+        try {
+          const g = idb.transaction("m").objectStore("m").getAll();
+          g.onerror = () => {
+            $("sum").textContent =
+              "Loading your log… could not complete: IndexedDB read failed.";
+            overviewMessage("IndexedDB could not read your saved data.");
+            $("docMsg").textContent =
+              "Photos and journal storage are unavailable because IndexedDB could not be read.";
+          };
+          g.onsuccess = () => {
+            media = g.result;
+            render();
+          };
+        } catch (e) {
+          $("sum").textContent =
+            "Loading your log… could not complete: " +
+            (e?.message || "IndexedDB read failed.");
+          overviewMessage("IndexedDB could not read your saved data.");
+          $("docMsg").textContent =
+            "Photos and journal storage are unavailable because IndexedDB could not be read.";
+        }
       };
       const tx = (fn) =>
         new Promise((ok, no) => {
@@ -570,9 +873,14 @@
       $("exportBackup").disabled = false;
       $("backupFile").disabled = false;
     };
-    req.onerror = () => {
-      $("backupMessage").textContent =
+    req.onerror = req.onblocked = () => {
+      const message =
         "IndexedDB could not be opened. Backups cannot include photos, descriptions, task labels, or the journal form.";
+      $("backupMessage").textContent = message;
+      $("docMsg").textContent =
+        "Photos and journal storage are unavailable because IndexedDB could not be opened.";
+      overviewMessage(message);
+      $("sum").textContent = "Loading your log… could not complete.";
     };
     $("where").textContent =
       "Saved in this browser only. Clearing browser data will erase it.";
@@ -590,8 +898,20 @@
       }),
     );
   function showLastBackup() {
-    const value = localStorage.getItem(BACKUP_DATE_KEY),
-      reminder = $("backupReminder");
+    let value;
+    try {
+      value = localStorage.getItem(BACKUP_DATE_KEY);
+    } catch (e) {
+      $("backupLast").textContent =
+        "Backup data could not be read: " + (e?.message || "storage error.");
+      $("backupMessage").textContent =
+        "Local storage is unavailable. Your log may not be saved.";
+      overviewMessage("Local storage is unavailable.");
+      $("sum").textContent =
+        "Loading your log… could not complete: local storage unavailable.";
+      return;
+    }
+    const reminder = $("backupReminder");
     if (!value) {
       $("backupLast").textContent = "No backup has been made yet.";
       reminder.textContent = "Make a backup now, and repeat at least every 7 days.";
@@ -778,6 +1098,14 @@
     for (const [id, value] of Object.entries(records)) {
       if (!id || !value || typeof value !== "object" || Array.isArray(value))
         throw new Error("an attendance record or setting is malformed.");
+      if (
+        id !== "settings" &&
+        id !== "live" &&
+        !validRecord(value)
+      )
+        throw new Error(
+          `attendance record ${id} is invalid: ${recordProblem(value)}.`,
+        );
     }
     const media = data.indexedDB,
       knownKinds = new Set(["photo", "desc", "tasks", "tpl"]),
@@ -901,8 +1229,10 @@
   // a week's journal opens on Friday once that day's shift has ended
   function ready(week) {
     const now = new Date(),
-      fri = new Date(week + "T17:00");
+      end = shiftHours().end,
+      fri = new Date(week + `T${String(end).padStart(2, "0")}:00`);
     fri.setDate(fri.getDate() + 4);
+    if (live) return false;
     if (now >= fri) return true;
     return (
       iso(now) === iso(fri) && !live && entries.some((e) => e.date === iso(now))
@@ -914,8 +1244,8 @@
       sel = $("week2");
     const keep = sel.value;
     sel.textContent = "";
-    all.forEach((w, i) =>
-      sel.add(new Option(`Week ${i + 1} (from ${nice(w)})`, w)),
+    all.forEach((w) =>
+      sel.add(new Option(`Week ${weekNumber(w)} (from ${nice(w)})`, w)),
     );
     sel.value = all.includes(keep) ? keep : monday(today());
     const week = sel.value,
@@ -927,6 +1257,14 @@
       if (iso(x) <= today()) show.add(iso(x));
     }
     const box = $("slots");
+    const active = document.activeElement;
+    const activeSlot = box.contains(active)
+      ? active.closest(".slot")?.dataset.date
+      : null;
+    const activeTask =
+      active?.matches?.('input[type="checkbox"][data-task]') &&
+      active.dataset.task;
+    const activeTag = active?.tagName;
     if (
       !box.contains(document.activeElement) ||
       document.activeElement.tagName !== "TEXTAREA"
@@ -965,6 +1303,8 @@
                 ),
               }),
             );
+          c.dataset.date = d;
+          c.dataset.task = t;
           l.append(c, t);
           checks.append(l);
         }
@@ -1024,6 +1364,15 @@
         }
         box.append(card);
       });
+      if (activeSlot && activeTask) {
+        const restore = [...box.querySelectorAll("[data-task]")]
+          .find((c) => c.dataset.date === activeSlot && c.dataset.task === activeTask);
+        restore?.focus();
+      } else if (activeSlot && activeTag === "BUTTON") {
+        [...box.querySelectorAll("button")]
+          .find((button) => button.closest(".slot")?.dataset.date === activeSlot)
+          ?.focus();
+      }
     }
     const open = $("testing").checked || ready(week),
       f = formFile(),
@@ -1091,7 +1440,8 @@
     } catch (_) {}
     renderDocs();
   };
-  const makeDocx = () =>
+  $("testingWrap").hidden = !location.hash.includes("debug");
+  const makeDocx = (week) =>
     window.OjtDocxExport({
       days,
       label,
@@ -1099,6 +1449,8 @@
       textFor,
       media,
       photoCaption,
+      week,
+      monday,
     });
   $("export").onclick = async () => {
     $("docMsg").textContent = "";
@@ -1107,12 +1459,17 @@
       await dl.save(
         f
           ? await fillForm(f, $("week2").value)
-          : { filename: "ojt-documentation.docx", data: makeDocx() },
+          : {
+              filename: `ojt-documentation-Wk${String(weekNumber($("week2").value)).padStart(2, "0")}.docx`,
+              data: makeDocx($("week2").value),
+            },
       );
     } catch (e) {
       if (e?.code !== "declined")
         $("docMsg").textContent =
-          "The file was not downloaded. Check your connection and try again.";
+          e?.message === "zip" || !window.JSZip
+            ? "The Word export needs an internet connection the first time"
+            : "The file was not downloaded. Check your connection and try again.";
     }
   };
   // ---- Fill the user's own weekly journal form ----
@@ -1130,6 +1487,16 @@
     const x = new Date(d + "T00:00");
     x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
     return iso(x);
+  };
+  const weekNumber = (mondayISO) => {
+    const loggedMondays = entries.map((entry) => monday(entry.date)).sort();
+    const first = loggedMondays[0] || monday(today());
+    return (
+      Math.floor(
+        (new Date(mondayISO + "T00:00") - new Date(first + "T00:00")) /
+          (7 * 86400000),
+      ) + 1
+    );
   };
   const recordWeeks = () => {
     const current = monday(today()),
@@ -1225,7 +1592,7 @@
     );
     const { log, shots } = findTables(doc);
     const list = days().filter((d) => monday(d) === week),
-      no = weeks().indexOf(week) + 1;
+      no = weekNumber(week);
     // attendance rows sit between the heading row and the "Week No" row
     let rows = kids(log, "tr");
     const foot = rows.find((r, i) => i && /Week\s*No/i.test(text(r)));
@@ -1274,6 +1641,7 @@
     }
     const cells = grid.flatMap((r) => kids(r, "tc")),
       rels = [];
+    cells.slice(list.length).forEach((cell) => write(doc, cell, "", true));
     list.forEach((d, i) => {
       const m = media.find((x) => x.kind === "photo" && x.date === d);
       if (!m || !cells[i]) return;
@@ -1383,6 +1751,8 @@
       $("docMsg").textContent =
         e.message === "big"
           ? "That file is over 2 MB. Save a blank copy of the form and try again."
+          : e.message === "zip" || !window.JSZip
+            ? "The Word export needs an internet connection the first time"
           : "That form was not loaded. Choose your weekly journal .docx file.";
     }
   };
@@ -1391,7 +1761,7 @@
     filling = false;
   const weekday = (d) => {
     const n = new Date(d + "T00:00").getDay();
-    return n > 0 && n < 6;
+    return n !== 0 && (Number(cfg.week) === 6 || n !== 6);
   };
   const at = (d, h) => new Date(`${d}T${String(h).padStart(2, "0")}:00`);
   const shiftHours = () =>
@@ -1491,13 +1861,60 @@
       !entries.some((e) => e.date === d)
     );
     $("absent").textContent = off ? "Undo absent today" : "I am absent today";
+    renderDaysOff();
   }
-  const changeAuto = (checkbox, shift) =>
-    saveSettings(
-      checkbox.checked
-        ? { auto: true, shift, since: iso(new Date()) }
-        : { auto: false },
-    );
+  function renderDaysOff() {
+    const list = $("daysOffList");
+    if (!list) return;
+    list.textContent = "";
+    [...new Set(cfg.skip || [])].sort().forEach((date) => {
+      const li = document.createElement("li");
+      li.textContent = nice(date) + " ";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.onclick = () =>
+        saveSettings({ skip: cfg.skip.filter((d) => d !== date) }).then(renderDaysOff);
+      li.append(remove);
+      list.append(li);
+    });
+  }
+  $("addDayOff").onclick = () => {
+    const date = $("dayOffDate").value;
+    if (!date || cfg.skip.includes(date)) return;
+    saveSettings({ skip: [...cfg.skip, date] }).then(renderDaysOff);
+  };
+  const changeAuto = async (checkbox, shift) => {
+    if (checkbox.checked) {
+      await saveSettings({ auto: true, shift, since: iso(new Date()) });
+      return;
+    }
+    const timer = stored || live;
+    await saveSettings({ auto: false });
+    if (timer && timer.end !== undefined) {
+      const start = new Date(timer.start),
+        end = new Date(start);
+      end.setHours(Number(timer.end), 0, 0, 0);
+      if (end > start) {
+        const e = {
+          date: iso(start),
+          tin: clockTime(start),
+          tout: clockTime(end),
+          brk: Math.min(timer.brk || 0, Math.max(0, worked({
+            date: iso(start),
+            tin: clockTime(start),
+            tout: clockTime(end),
+            brk: 0,
+          }) - 240)),
+          tasks: [],
+          photo: false,
+        };
+        if (worked(e) > 0)
+          await run(() => store.put("e" + timer.start.toString(36), e));
+      }
+    }
+    if (timer) await run(() => store.del("live"));
+  };
   $("auto").onchange = () => changeAuto($("auto"), "8-5");
   $("autoLate").onchange = () => changeAuto($("autoLate"), "10-7");
   $("absent").onclick = async () => {

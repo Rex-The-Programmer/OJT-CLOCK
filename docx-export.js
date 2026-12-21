@@ -81,8 +81,10 @@
     textFor,
     media,
     photoCaption,
+    week,
+    monday,
   }) {
-    const all = days(),
+    const all = (week ? days().filter((date) => monday(date) === week) : days()),
       pics = [],
       ns = "http://schemas.openxmlformats.org/";
     const escapeXml = (value) =>

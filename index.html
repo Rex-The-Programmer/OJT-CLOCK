@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>OJT Hours Counter</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23222'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='18' fill='white'%3EOC%3C/text%3E%3C/svg%3E" />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap"
@@ -77,6 +78,7 @@
             <div class="ruler"><i id="bar"></i></div>
             <p id="sum">Loading your log…</p>
             <p class="warn" id="missing" hidden></p>
+            <p class="warn" id="overviewWarning" role="alert" hidden></p>
             <p class="mute" id="eta"></p>
           </section>
           <section class="today-card">
@@ -120,6 +122,37 @@
                 <div class="row">
                   <button type="button" class="main" id="clockIn" disabled>Time In</button>
                   <button type="button" class="main" id="clockOut" disabled>Time Out</button>
+                </div>
+                <p class="warn" id="overviewMsg" role="alert"></p>
+                <button type="button" id="discardTimer" hidden>Discard timer</button>
+                <div id="discardConfirm" hidden>
+                  <p>Discard the running timer without saving it?</p>
+                  <div class="row">
+                    <button type="button" id="confirmDiscard">Discard timer</button>
+                    <button type="button" id="cancelDiscard">Cancel</button>
+                  </div>
+                </div>
+                <div id="longTimerPrompt" hidden>
+                  <p>This timer has been running over 24 hours. Enter your real time out</p>
+                  <label>Time out<input type="time" id="longTimerOut" /></label>
+                  <div class="row">
+                    <button type="button" id="saveLongTimer">Save timer</button>
+                    <button type="button" id="cancelLongTimer">Cancel</button>
+                  </div>
+                </div>
+                <div id="over16Prompt" hidden>
+                  <p>This shift is over 16 hours. Save it anyway?</p>
+                  <div class="row">
+                    <button type="button" id="confirmOver16">Save anyway</button>
+                    <button type="button" id="cancelOver16">Cancel</button>
+                  </div>
+                </div>
+                <div id="overnightPrompt" hidden>
+                  <p>This looks like an overnight shift. Save anyway?</p>
+                  <div class="row">
+                    <button type="button" id="confirmOvernight">Save anyway</button>
+                    <button type="button" id="cancelOvernight">Cancel</button>
+                  </div>
                 </div>
                 <button type="button" id="absent" hidden></button>
               </div>
@@ -182,7 +215,7 @@
           <label>Week<select id="week2"></select></label>
           <div id="slots"></div>
           <p class="mute" id="ready"></p>
-          <label class="chk"><input type="checkbox" id="testing" />Testing mode: download any day</label>
+          <label class="chk" id="testingWrap" hidden><input type="checkbox" id="testing" />Testing mode: download any day</label>
           <button type="button" class="main" id="export" disabled>Ready Friday after your shift</button>
           <p class="mute">Upload the file to Google Drive, then open it with Google Docs.</p>
           <p class="warn" id="docMsg" role="alert"></p>
@@ -196,7 +229,7 @@
             <p class="eyebrow">REQUIREMENT</p>
             <h2>Your requirement</h2>
             <div class="grid">
-              <label>Required hours<input type="number" id="req" min="1" value="486" disabled /></label>
+              <label>Required hours<input type="number" id="req" min="1" max="2000" value="486" disabled /></label>
               <label>Duty days<select id="week" disabled><option value="5">Mon to Fri</option><option value="6">Mon to Sat</option></select></label>
             </div>
             <p class="mute">486 is only a starting value. Use the number your school requires.</p>
@@ -207,6 +240,13 @@
             <label class="chk"><input type="checkbox" id="auto" disabled />Auto time in 8:00 AM and time out 5:00 PM, Monday to Friday</label>
             <label class="chk"><input type="checkbox" id="autoLate" disabled />Auto time in 10:00 AM and time out 7:00 PM, Monday to Friday</label>
             <p class="mute">Automatically fills attendance when this page is open, or the next time you open it. Remove any day you did not attend.</p>
+          </section>
+          <section>
+            <p class="eyebrow">HOLIDAYS AND DAYS OFF</p>
+            <h2>Days off</h2>
+            <label>Date<input type="date" id="dayOffDate" /></label>
+            <button type="button" id="addDayOff">Add</button>
+            <ul id="daysOffList"></ul>
           </section>
           <section>
             <p class="eyebrow">BACKUP</p>
