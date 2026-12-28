@@ -896,3 +896,16 @@ textarea {
 [hidden] {
   display: none !important;
 }
+
+#timePhotoPreview {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+#timePhotoFile {
+  max-width: 100%;
+}

@@ -187,6 +187,11 @@
                 <legend>Photo</legend>
                 <label class="chk"><input type="checkbox" id="photo" />I took a photo for this day</label>
                 <p class="warn" id="photoTip">Reminder: take a photo of your duty day.</p>
+                <label for="timePhotoFile">Add photo</label>
+                <input type="file" id="timePhotoFile" accept="image/*" />
+                <img id="timePhotoPreview" alt="Selected day photo preview" hidden />
+                <button type="button" id="removeTimePhoto" hidden>Remove photo</button>
+                <p class="mute" id="timePhotoStatus" role="status"></p>
               </fieldset>
               <div class="row form-actions">
                 <button class="main" id="save" disabled>Add hours</button>

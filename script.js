@@ -63,6 +63,45 @@
     };
   const iso = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const clockMinutes = (time) => {
+    const [h, m] = time.split(":").map(Number);
+    return h * 60 + m;
+  };
+  const entryShift = (entry) =>
+    entry.shift ||
+    (entry.tin === "10:00" && entry.tout === "19:00" ? "10-7" : null);
+  const tenSevenEntry = (entry) => entryShift(entry) === "10-7";
+  const tenSevenLive = (timer) =>
+    timer &&
+    (timer.shift === "10-7" ||
+      (timer.end === 19 && cfg.shift === "10-7"));
+  const overlapMinutes = (start, end, windowStart = 720, windowEnd = 780) =>
+    Math.max(0, Math.min(end, windowEnd) - Math.max(start, windowStart));
+  const entryTenSevenBreak = (entry) => {
+    let start = clockMinutes(entry.tin),
+      end = clockMinutes(entry.tout);
+    if (end <= start) end += 1440;
+    return overlapMinutes(start, end);
+  };
+  const automaticBreak = (entry, timer = null) => {
+    if (tenSevenEntry(entry) || tenSevenLive(timer)) return entryTenSevenBreak(entry);
+    const gross = worked(entry);
+    return Math.min(timer?.brk || 0, Math.max(0, gross - 240));
+  };
+  const liveTenSevenBreakMinutes = (timer, now = Date.now()) => {
+    if (!tenSevenLive(timer)) return 0;
+    const day = new Date(timer.start);
+    const windowStart = new Date(day);
+    windowStart.setHours(12, 0, 0, 0);
+    const windowEnd = new Date(day);
+    windowEnd.setHours(13, 0, 0, 0);
+    const overlap = Math.max(
+      0,
+      Math.min(now, windowEnd.getTime()) -
+        Math.max(timer.start, windowStart.getTime()),
+    );
+    return overlap / 60000;
+  };
   const hm = (m) => {
     const h = Math.floor(m / 60),
       r = Math.round(m % 60);
@@ -108,12 +147,21 @@
   const running = () => {
     if (!live) return 0;
     const elapsed = Math.max(0, Date.now() - live.start);
+    if (tenSevenLive(live))
+      return Math.max(0, (elapsed - liveTenSevenBreakMinutes(live) * 60000) / 60000);
     const breakMs = Math.max(0, Number(live.brk) || 0) * 60000;
     const deducted = Math.min(breakMs, Math.max(0, elapsed - 4 * 60 * 60000));
     return Math.max(0, (elapsed - deducted) / 60000);
   };
   const breakRemaining = () => {
     if (!live) return 0;
+    if (tenSevenLive(live)) {
+      const now = new Date();
+      const minutes = now.getHours() * 60 + now.getMinutes();
+      if (minutes >= 720 && minutes < 780)
+        return Math.max(0, 780 - minutes) * 60000;
+      return 0;
+    }
     const elapsed = Math.max(0, Date.now() - live.start);
     const breakMs = Math.max(0, Number(live.brk) || 0) * 60000;
     if (!breakMs || elapsed < 4 * 60 * 60000) return 0;
@@ -170,9 +218,11 @@
     const pause = breakRemaining();
     $("duty").textContent = !live
       ? "You are off duty."
-      : pause
-        ? `Break in progress. Timer resumes in ${hms(pause / 60000)}.`
-        : `Timed in at ${new Date(live.start).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}. On duty for ${hms((Date.now() - live.start) / 60000)}.`;
+      : pause && tenSevenLive(live)
+        ? `On break until 1:00 PM (${Math.ceil(pause / 60000)} min left).`
+        : pause
+          ? `Break in progress. Timer resumes in ${hms(pause / 60000)}.`
+          : `Timed in at ${new Date(live.start).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}. On duty for ${hms((Date.now() - live.start) / 60000)}.`;
     updateEstimate();
     if (!busy) {
       $("clockIn").disabled = !!live;
@@ -201,6 +251,7 @@
           : "Estimated finish is unavailable because the remaining hours are beyond the forecast range.";
   }
   function render() {
+    if ($("date")) syncTimePhoto();
     lastEstimateAt = 0;
     paint();
     $("headerDate").textContent = new Date().toLocaleDateString("en-PH", {
@@ -237,7 +288,10 @@
         a.textContent = nice(e.date);
         const p = document.createElement("p");
         p.className = "mute";
-        p.textContent = `${e.tin} to ${e.tout}, ${e.brk} min break`;
+        p.textContent =
+          tenSevenEntry(e)
+            ? `${e.tin} to ${e.tout}, Break: 12:00 PM - 1:00 PM`
+            : `${e.tin} to ${e.tout}, ${e.brk} min break`;
         div.append(a, p);
         const did = [...tasksOf(e.date), e.note].filter(Boolean).join(", ");
         if (did) {
@@ -247,32 +301,30 @@
           div.append(t);
         }
         const has = !!photoOf(e.date);
-        if (has || e.photo !== undefined) {
-          const ph = document.createElement("p");
-          ph.className = has ? "mute" : "warn";
-          ph.textContent = has ? "Photo taken" : "No photo yet";
-          div.append(ph);
-          if (!has) {
-            if (e.photoReminderNotified) {
-              const status = document.createElement("p");
-              status.className = "mute";
-              status.textContent = "Photo reminder acknowledged";
-              div.append(status);
-            } else {
-              const notified = document.createElement("button");
-              notified.type = "button";
-              notified.className = "photo-notified";
-              notified.textContent = "I was notified";
-              notified.setAttribute(
-                "aria-label",
-                `Acknowledge photo reminder for ${nice(e.date)}`,
+        const ph = document.createElement("p");
+        ph.className = has ? "mute" : "warn";
+        ph.textContent = has ? "Photo added" : "No photo yet";
+        div.append(ph);
+        if (!has) {
+          if (e.photoReminderNotified) {
+            const status = document.createElement("p");
+            status.className = "mute";
+            status.textContent = "Photo reminder acknowledged";
+            div.append(status);
+          } else {
+            const notified = document.createElement("button");
+            notified.type = "button";
+            notified.className = "photo-notified";
+            notified.textContent = "I was notified";
+            notified.setAttribute(
+              "aria-label",
+              `Acknowledge photo reminder for ${nice(e.date)}`,
+            );
+            notified.onclick = () =>
+              run(() =>
+                store.put(e.id, { ...e, photoReminderNotified: true }),
               );
-              notified.onclick = () =>
-                run(() =>
-                  store.put(e.id, { ...e, photoReminderNotified: true }),
-                );
-              div.append(notified);
-            }
+            div.append(notified);
           }
         }
         s.textContent = hm(worked(e));
@@ -322,14 +374,43 @@
   }
   const tasks = () => [...document.querySelectorAll("[name=task]")];
   const tip = () => {
-    $("photoTip").hidden = $("photo").checked;
+    $("photoTip").hidden = !!photoOf($("date").value);
   };
+  function syncTimePhoto() {
+    const date = $("date").value,
+      hasPhoto = !!photoOf(date);
+    $("photo").checked = hasPhoto;
+    $("photo").disabled = hasPhoto || !photoStore;
+    $("timePhotoFile").disabled = !photoStore;
+    $("timePhotoStatus").textContent = !photoStore
+      ? "Photo storage is unavailable."
+      : hasPhoto
+        ? "Photo added"
+        : "No photo yet";
+    $("removeTimePhoto").hidden = !hasPhoto;
+    if (hasPhoto && !$("timePhotoFile").files?.length) {
+      $("timePhotoPreview").src = photoOf(date).data;
+      $("timePhotoPreview").hidden = false;
+    } else if (!hasPhoto && !$("timePhotoFile").files?.length) {
+      $("timePhotoPreview").hidden = true;
+      $("timePhotoPreview").removeAttribute("src");
+    }
+  }
+  function photoCheckboxChanged() {
+    if ($("photo").checked && !photoOf($("date").value)) {
+      $("photo").checked = false;
+      $("msg").textContent =
+        "Add the picture below so it appears in your Weekly journal.";
+    }
+  }
   function edit(e) {
     editing = e.id;
     for (const k of ["date", "tin", "tout", "brk"]) $(k).value = e[k];
     tasks().forEach((c) => (c.checked = tasksOf(e.date).includes(c.value)));
-    $("photo").checked = !!e.photo;
     tip();
+    syncTimePhoto();
+    $("timePhotoFile").value = "";
+    syncTimePhoto();
     $("formTitle").textContent = "Edit duty day";
     $("save").textContent = "Save changes";
     $("cancel").hidden = false;
@@ -343,8 +424,9 @@
     $("tout").value = "17:00";
     $("brk").value = "60";
     tasks().forEach((c) => (c.checked = false));
-    $("photo").checked = false;
     tip();
+    $("timePhotoFile").value = "";
+    syncTimePhoto();
     $("formTitle").textContent = "Log a duty day";
     $("save").textContent = "Add hours";
     $("cancel").hidden = true;
@@ -395,6 +477,7 @@
         store.put("live", {
           start: now.getTime(),
           brk: Math.max(0, Number($("brk").value) || 0),
+          shift: cfg.shift,
         }),
       );
     const start = new Date(live.start),
@@ -432,7 +515,9 @@
       overviewMessage(message);
       return;
     }
-    e.brk = Math.min(live.brk, Math.max(0, gross - 240));
+    e.brk = tenSevenLive(live)
+      ? entryTenSevenBreak({ ...e, shift: "10-7" })
+      : Math.min(live.brk, Math.max(0, gross - 240));
     if (entries.some((x) => overlaps(e, x))) {
       const message =
         "This shift overlaps another logged entry, so it was not saved.";
@@ -472,7 +557,9 @@
       overviewMessage("The entered time out must be after time in.");
       return;
     }
-    e.brk = Math.min(live.brk || 0, Math.max(0, gross - 240));
+    e.brk = tenSevenLive(live)
+      ? entryTenSevenBreak({ ...e, shift: "10-7" })
+      : Math.min(live.brk || 0, Math.max(0, gross - 240));
     if (worked(e) > 16 * 60) {
       pendingTimerEntry.entry = e;
       $("over16Prompt").hidden = false;
@@ -533,7 +620,39 @@
     }
   };
   setInterval(tick, 1000);
-  $("photo").onchange = tip;
+  $("photo").onchange = photoCheckboxChanged;
+  $("date").onchange = () => {
+    $("timePhotoFile").value = "";
+    syncTimePhoto();
+  };
+  $("timePhotoFile").onchange = () => {
+    const file = $("timePhotoFile").files[0];
+    if (!file) {
+      syncTimePhoto();
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      $("timePhotoPreview").src = reader.result;
+      $("timePhotoPreview").hidden = false;
+      $("removeTimePhoto").hidden = false;
+    };
+    reader.readAsDataURL(file);
+  };
+  $("removeTimePhoto").onclick = async () => {
+    const date = $("date").value,
+      existing = media.filter((m) => m.kind === "photo" && m.date === date);
+    if (existing.length) {
+      for (const m of existing) await run(() => photoStore.del(m.id));
+      media = media.filter(
+        (m) => !(m.kind === "photo" && m.date === date),
+      );
+    }
+    $("timePhotoFile").value = "";
+    $("timePhotoPreview").hidden = true;
+    $("timePhotoPreview").removeAttribute("src");
+    syncTimePhoto();
+  };
   $("f").onsubmit = async (ev) => {
     ev.preventDefault();
     if (!store) return;
@@ -545,7 +664,7 @@
       tasks: tasks()
         .filter((c) => c.checked)
         .map((c) => c.value),
-      photo: $("photo").checked,
+      photo: !!photoOf($("date").value),
     };
     const old = entries.find((x) => x.id === editing);
     if (old?.note) e.note = old.note;
@@ -559,6 +678,13 @@
       $("msg").textContent = "You cannot log a duty day in the future.";
       return;
     }
+    const pendingPhoto = $("timePhotoFile").files[0];
+    if (pendingPhoto && photoStore) {
+      if (!(await addPhoto(e.date, pendingPhoto))) return;
+      $("timePhotoFile").value = "";
+      syncTimePhoto();
+    }
+    e.photo = !!photoOf(e.date);
     const rawMinutes = (() => {
       let m = $("tout").value.split(":").map(Number);
       const out = m[0] * 60 + m[1];
@@ -566,7 +692,8 @@
       const start = m[0] * 60 + m[1];
       return out >= start ? out - start : out + 1440 - start;
     })();
-    e.brk = rawMinutes > 240 ? e.brk : 0;
+    if (cfg.shift !== "10-7") e.brk = rawMinutes > 240 ? e.brk : 0;
+    if (cfg.shift === "10-7") e.shift = "10-7";
     if (e.brk < 0 || rawMinutes - e.brk <= 0) {
       $("msg").textContent =
         "Time worked must be more than zero. Check your times and break.";
@@ -1540,6 +1667,12 @@
           card.append(aiButton, aiMessage);
         }
         const p = photoOf(d);
+        card.append(
+          make("p", {
+            className: p ? "mute" : "warn",
+            textContent: p ? "Photo added" : "No photo yet",
+          }),
+        );
         if (p) {
           const x = make("button", {
             type: "button",
@@ -1605,41 +1738,45 @@
           ? `${none} ${none > 1 ? "days have" : "day has"} no photo yet.`
           : "All logged days have a photo.");
   }
-  async function shrink(file) {
-    const url = URL.createObjectURL(file),
-      img = new Image();
-    img.src = url;
-    try {
-      await img.decode();
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-    for (let max = 1000; ; max *= 0.8) {
-      const k = Math.min(1, max / Math.max(img.width, img.height)),
-        c = document.createElement("canvas");
-      c.width = Math.round(img.width * k);
-      c.height = Math.round(img.height * k);
-      const g = c.getContext("2d");
-      g.fillStyle = "#fff";
-      g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(img, 0, 0, c.width, c.height);
-      const data = c.toDataURL("image/jpeg", 0.75);
-      if (data.length < 200000) return { data, w: c.width, h: c.height };
-    }
-  }
   async function addPhoto(d, file) {
     if (!file) return;
     $("docMsg").textContent = "";
     document.activeElement.blur();
     try {
-      const p = await shrink(file);
-      await photoStore.put(
-        "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        { kind: "photo", date: d, ...p },
-      );
+      const url = URL.createObjectURL(file),
+        img = new Image();
+      img.src = url;
+      try {
+        await img.decode();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      let p;
+      for (let max = 1000; ; max *= 0.8) {
+        const k = Math.min(1, max / Math.max(img.width, img.height)),
+          c = document.createElement("canvas");
+        c.width = Math.round(img.width * k);
+        c.height = Math.round(img.height * k);
+        const g = c.getContext("2d");
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const data = c.toDataURL("image/jpeg", 0.75);
+        if (data.length < 200000) {
+          p = { data, w: c.width, h: c.height };
+          break;
+        }
+      }
+      const id =
+        "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      await photoStore.put(id, { kind: "photo", date: d, ...p });
+      if (!media.some((m) => m.kind === "photo" && m.date === d))
+        media.push({ id, kind: "photo", date: d, ...p });
+      return true;
     } catch (_) {
       $("docMsg").textContent =
         `${file.name} was not added. Use a JPG or PNG photo, and check your storage and connection.`;
+      return false;
     }
   }
   $("week2").onchange = () => renderDocs();
@@ -1990,7 +2127,7 @@
       now = new Date(),
       { start, end } = shiftHours();
     return autoDay(d) && now >= at(d, start) && now < at(d, end)
-      ? { start: at(d, start).getTime(), brk: 60, end }
+      ? { start: at(d, start).getTime(), brk: 60, end, shift: cfg.shift }
       : null;
   }
   const saveSettings = (patch) => {
@@ -2007,7 +2144,12 @@
       { start, end } = shiftHours();
     if (autoDay(d) && now >= at(d, start) && now < at(d, end)) {
       await run(() =>
-        store.put("live", { start: at(d, start).getTime(), brk: 60, end }),
+        store.put("live", {
+          start: at(d, start).getTime(),
+          brk: 60,
+          end,
+          shift: cfg.shift,
+        }),
       );
     }
   }
@@ -2028,7 +2170,10 @@
             tasks: [],
             photo: !!photoOf(iso(s)),
           };
-          e.brk = Math.min(stored.brk, Math.max(0, worked(e) - 240));
+          e.shift = tenSevenLive(stored) ? "10-7" : undefined;
+          e.brk = tenSevenLive(stored)
+            ? entryTenSevenBreak(e)
+            : Math.min(stored.brk, Math.max(0, worked(e) - 240));
           const id = "e" + stored.start.toString(36);
           if (worked(e) > 0 && !(await run(() => store.put(id, e)))) return;
           await run(() => store.del("live"));
@@ -2050,6 +2195,7 @@
                 tin: `${String(start).padStart(2, "0")}:00`,
                 tout: `${String(end).padStart(2, "0")}:00`,
                 brk: 60,
+                shift: cfg.shift,
                 tasks: [],
                 photo: !!photoOf(day),
               }),
@@ -2113,12 +2259,18 @@
           date: iso(start),
           tin: clockTime(start),
           tout: clockTime(end),
-          brk: Math.min(timer.brk || 0, Math.max(0, worked({
+          brk: tenSevenLive(timer) ? entryTenSevenBreak({
+            date: iso(start),
+            tin: clockTime(start),
+            tout: clockTime(end),
+            brk: 0,
+          }) : Math.min(timer.brk || 0, Math.max(0, worked({
             date: iso(start),
             tin: clockTime(start),
             tout: clockTime(end),
             brk: 0,
           }) - 240)),
+          shift: tenSevenLive(timer) ? "10-7" : undefined,
           tasks: [],
           photo: false,
         };
