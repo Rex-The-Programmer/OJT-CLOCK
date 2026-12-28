@@ -1393,10 +1393,31 @@
   let media = [],
     photoStore = null;
   const PHRASE = {
-    "Tech Support": "provided tech support",
-    "Project: Mobile POS": "worked on the Mobile POS project",
-    Learning: "spent time learning",
-    "On-site Maintenance": "did on-site maintenance",
+    "Tech Support": [
+      "provided tech support",
+      "assisted users with technical issues",
+      "helped resolve reported technical concerns",
+    ],
+    "Project: Mobile POS": [
+      "worked on the Mobile POS project",
+      "carried out tasks for the Mobile POS project",
+      "performed project duties for the Mobile POS work",
+    ],
+    Learning: [
+      "spent time learning",
+      "studied assigned tasks and procedures",
+      "reviewed work-related material to improve my understanding",
+    ],
+    "On-site Maintenance": [
+      "did on-site maintenance",
+      "performed assigned maintenance duties on site",
+      "completed on-site maintenance tasks",
+    ],
+    "QA Testing": [
+      "tested the application for errors",
+      "checked that the features worked as expected",
+      "reported the issues I found during testing",
+    ],
   };
   const today = () => iso(new Date());
   const days = () =>
@@ -1416,8 +1437,23 @@
   const tasksOf = (d) =>
     media.find((m) => m.id === "tasks-" + d)?.list ?? entryTasks(d);
   const photoOf = (d) => media.find((m) => m.kind === "photo" && m.date === d);
+  const hashSeed = (value) => {
+    let hash = 2166136261;
+    for (const char of value) {
+      hash ^= char.charCodeAt(0);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  };
   function describe(d) {
-    const t = tasksOf(d).map((x) => PHRASE[x] || x);
+    const tasks = tasksOf(d);
+    const seed = hashSeed(d + "|" + [...tasks].sort().join("|"));
+    const t = tasksOf(d).map((x) => {
+      const phrase = PHRASE[x];
+      if (Array.isArray(phrase))
+        return phrase[(seed + x.length) % phrase.length];
+      return phrase || x;
+    });
     if (!t.length) return "";
     const list =
       t.length < 3
@@ -1426,12 +1462,59 @@
     const m = entries
       .filter((e) => e.date === d)
       .reduce((a, e) => a + worked(e), 0);
-    return (
-      `I ${list}. ` +
-      (m
-        ? `I rendered ${hm(m)} of OJT while carrying out ${t.length > 1 ? "these activities" : "this activity"}.`
-        : `This was part of my OJT duties for the day.`)
-    );
+    const openings = [
+      "I began my OJT duties",
+      "I started the day's assigned OJT work",
+      "I carried out my scheduled OJT responsibilities",
+      "I worked through the duties assigned for the day",
+    ];
+    const middles = [
+      `I ${list}.`,
+      `During the day, I ${list}.`,
+      `My assigned work included activities where I ${list}.`,
+      `I focused on my responsibilities, including work where I ${list}.`,
+    ];
+    const closings = [
+      m ? `I rendered ${hm(m)} of OJT while completing these duties.` : "I completed the assigned duties for the day.",
+      m ? `I recorded ${hm(m)} of OJT while carrying out my responsibilities.` : "I finished the duties assigned for my OJT schedule.",
+      m ? `My work for the day totaled ${hm(m)} of OJT.` : "I completed the work planned for my OJT duties.",
+      m ? `I completed ${hm(m)} of OJT duties during the day.` : "I carried out and completed the assigned OJT work.",
+    ];
+    const previous = [...days()].filter((day) => day < d).sort().slice(-3);
+    const previousTexts = previous.map((day) =>
+      media.find((item) => item.id === "desc-" + day)?.text,
+    ).filter(Boolean);
+    const previousStarts = previousTexts.map((text) =>
+      text.match(/^[^.!?]+/)?.[0],
+    ).filter(Boolean);
+    const openingIndex = seed % openings.length;
+    let opening = openings[openingIndex];
+    for (
+      let i = 1;
+      i < openings.length &&
+      previousStarts.some((start) => start.startsWith(opening));
+      i++
+    )
+      opening = openings[(openingIndex + i) % openings.length];
+    const closingSeed = (seed >>> 3) % closings.length;
+    let closing = closings[closingSeed];
+    const previousClosings = new Set(previous.map((day) => {
+      const saved = media.find((item) => item.id === "desc-" + day)?.text;
+      return saved ? saved.match(/[^.!?]+[.!?]$/)?.[0] : null;
+    }).filter(Boolean));
+    for (let i = 1; i < closings.length && previousClosings.has(closing); i++)
+      closing = closings[(closingSeed + i) % closings.length];
+    const middle = middles[(seed >>> 5) % middles.length];
+    const openingText = `${opening} and completed the activities planned for that day.`;
+    const transition = [
+      "Throughout the day, I remained focused on completing the work assigned to me.",
+      "I handled each responsibility carefully and followed the OJT requirements.",
+      "I continued my work according to the duties assigned for that day.",
+    ][(seed >>> 7) % 3];
+    const count = (seed >>> 9) % 2 ? 4 : 3;
+    return count === 4
+      ? `${openingText} ${middle} ${transition} ${closing}`
+      : `${openingText} ${middle} ${closing}`;
   }
   const textFor = (d) =>
     media.find((m) => m.id === "desc-" + d)?.text ?? describe(d);
@@ -1445,16 +1528,19 @@
       .replace(/^\s*[>]+\s?/gm, "")
       .trim();
     cleaned = cleaned.replace(/^(["'\u201c\u201d\u2018\u2019]+)([\s\S]*)(["'\u201c\u201d\u2018\u2019]+)$/u, "$2").trim();
-    const terminals = cleaned.match(/[.!?]+(?=(?:["'\u201c\u201d\u2018\u2019)\]]*\s*$|["'\u201c\u201d\u2018\u2019)\]]*\s))/g);
-    const exactlyTwo = terminals?.length === 2 &&
-      /^[^.!?]+[.!?](?:["'\u201c\u201d\u2018\u2019)\]]*\s+)[^.!?]+[.!?](?:["'\u201c\u201d\u2018\u2019)\]]*\s*)$/u.test(cleaned);
-    return exactlyTwo && cleaned.length <= 600 ? cleaned : null;
+    const sentences = cleaned
+      .match(/[^.!?]+[.!?]+(?:\s+|$)/g)
+      ?.map((sentence) => sentence.trim())
+      .filter(Boolean) || [];
+    if (sentences.length < 3 || sentences.length > 4 || cleaned.length > 900)
+      return null;
+    return cleaned;
   };
   const previousDescriptions = (d) =>
     media
       .filter((m) => m.kind === "desc" && m.date !== d && typeof m.text === "string")
       .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
-      .slice(0, 3)
+      .slice(0, 5)
       .map((m) => m.text)
       .join(" ");
   // a week's journal opens on Friday once that day's shift has ended
@@ -1540,10 +1626,10 @@
           checks.append(l);
         }
         const area = make("textarea", {
-          rows: 3,
-          maxLength: 600,
+          rows: 5,
+          maxLength: 900,
           value: textFor(d),
-          placeholder: "Tick what you did to get a 2-sentence description.",
+          placeholder: "Tick what you did to get a 3-4 sentence description.",
           disabled: !photoStore,
         });
         area.setAttribute("aria-label", "Description for " + nice(d));
@@ -1578,13 +1664,23 @@
             const hours = entries
               .filter((e) => e.date === d)
               .reduce((total, e) => total + worked(e), 0);
+            const angles = [
+              "what I learned",
+              "a problem I solved",
+              "teamwork",
+              "accuracy",
+              "time management",
+            ];
+            const angle = angles[Math.floor(Math.random() * angles.length)];
             const prompt =
-              "Write exactly 2 sentences in first person, past tense, for an on-the-job training journal. Activities done today: " +
+              "Write between 3 and 4 sentences in first person, past tense, for an on-the-job training journal. Do not reuse any sentence, opening words or closing phrase from the previous descriptions. Activities done today: " +
               checkedTasks.join(", ") +
               ". Hours rendered: " +
               hm(hours) +
-              ". Use only these facts. Do not invent tools, names, clients, results or numbers. Plain professional English, no bullet points, no quotes. Vary the wording from these previous descriptions: " +
+              ". Previous descriptions: " +
               (previousDescriptions(d) || "none") +
+              ". Lean on this angle without inventing facts: " +
+              angle +
               ".";
             const controller = new AbortController();
             let timedOut = false;
@@ -1605,6 +1701,7 @@
                   },
                   body: JSON.stringify({
                     contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: { temperature: 1.0, topP: 0.95 },
                   }),
                   signal: controller.signal,
                 },
@@ -1612,11 +1709,13 @@
               if (!response.ok) {
                 clearTimeout(timer);
                 aiMessage.textContent =
-                  [400, 401, 403, 429].includes(response.status)
-                    ? response.status === 429
-                      ? "Too many requests (429)."
-                      : `Request failed (${response.status}).`
-                    : `Request failed (${response.status}).`;
+                  [400, 401, 403].includes(response.status)
+                    ? "Check your API key and model name in Settings."
+                    : response.status === 404
+                      ? "Model not found. Change the Model name in Settings."
+                      : response.status === 429
+                        ? "Too many requests. Wait a minute and try again."
+                        : `Request failed (${response.status}).`;
                 aiButton.disabled = false;
                 aiButton.textContent = "Write with AI";
                 return;
@@ -1639,7 +1738,27 @@
               const cleaned = cleanAiText(text);
               if (!cleaned) {
                 aiMessage.textContent =
-                  "AI reply was not exactly 2 sentences.";
+                  "AI reply was not 3 to 4 sentences.";
+                aiButton.disabled = false;
+                aiButton.textContent = "Write with AI";
+                return;
+              }
+              const normalized = (value) =>
+                value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+              const resultSentences = cleaned
+                .match(/[^.!?]+[.!?]+(?:\s+|$)/g)
+                ?.map((sentence) => normalized(sentence))
+                .filter(Boolean) || [];
+              const priorSentences = (previousDescriptions(d) || "")
+                .match(/[^.!?]+[.!?]+(?:\s+|$)/g)
+                ?.map((sentence) => normalized(sentence))
+                .filter(Boolean) || [];
+              const identical = resultSentences.filter((sentence) =>
+                priorSentences.includes(sentence),
+              ).length;
+              if (resultSentences.length && identical > resultSentences.length / 2) {
+                aiMessage.textContent =
+                  "Too similar to an earlier day, press Write with AI again.";
                 aiButton.disabled = false;
                 aiButton.textContent = "Write with AI";
                 return;
@@ -1650,6 +1769,7 @@
                   date: d,
                   text: cleaned,
                 });
+                aiMessage.textContent = "Description written.";
               } catch (_) {
                 aiMessage.textContent = "Could not save AI description.";
                 aiButton.disabled = false;
@@ -1878,6 +1998,42 @@
     const ps = kids(cell, "p");
     ps.slice(1).forEach((p) => p.remove());
     const p = ps[0] || cell.appendChild(doc.createElementNS(W, "w:p"));
+    if (!center && value.length > 180) {
+      const sentences = value.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g)?.map((s) => s.trim()).filter(Boolean) || [value];
+      const createTextParagraph = (text) => {
+        const paragraph = doc.createElementNS(W, "w:p");
+        const pPr = doc.createElementNS(W, "w:pPr");
+        const spacing = doc.createElementNS(W, "w:spacing");
+        spacing.setAttributeNS(W, "w:before", "0");
+        spacing.setAttributeNS(W, "w:after", "0");
+        spacing.setAttributeNS(W, "w:line", "180");
+        spacing.setAttributeNS(W, "w:lineRule", "auto");
+        pPr.appendChild(spacing);
+        paragraph.appendChild(pPr);
+        const run = doc.createElementNS(W, "w:r");
+        const runPr = doc.createElementNS(W, "w:rPr");
+        const sz = doc.createElementNS(W, "w:sz");
+        sz.setAttributeNS(W, "w:val", "16");
+        runPr.appendChild(sz);
+        run.appendChild(runPr);
+        const textNode = doc.createElementNS(W, "w:t");
+        textNode.setAttribute("xml:space", "preserve");
+        textNode.textContent = text;
+        run.appendChild(textNode);
+        paragraph.appendChild(run);
+        return paragraph;
+      };
+      [...p.parentNode.children].filter((child) =>
+        child !== p && child.localName === "p",
+      ).forEach((child) => child.remove());
+      [...p.children].forEach((child) => child.remove());
+      sentences.forEach((sentence) => p.parentNode.insertBefore(
+        createTextParagraph(sentence),
+        p,
+      ));
+      p.remove();
+      return;
+    }
     [...p.children]
       .filter((c) => c.localName !== "pPr")
       .forEach((c) => c.remove());

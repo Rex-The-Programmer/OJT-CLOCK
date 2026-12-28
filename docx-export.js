@@ -115,7 +115,13 @@
       body += para(label(date, all), "Heading1");
       const tasks = tasksOf(date),
         description = textFor(date);
-      if (tasks.length) body += para("Activities: " + tasks.join(", "));
+      if (tasks.length)
+        body += para(
+          "Activities: " +
+            tasks
+              .map((task) => (task === "QA Testing" ? "QA / Testing" : task))
+              .join(", "),
+        );
       if (description) body += para(description);
       media
         .filter((item) => item.kind === "photo" && item.date === date)
