@@ -1392,7 +1392,9 @@
   // ---- Documentation: photos, day labels, descriptions, Google Docs export ----
   let media = [],
     photoStore = null;
-  const aiMessages = new Map();
+  const aiMessages = new Map(),
+    aiRejectedCandidates = new Map(),
+    aiLastAngles = new Map();
   const PHRASE = {
     "Tech Support": [
       "provided tech support",
@@ -1690,14 +1692,27 @@
               "accuracy",
               "time management",
             ];
-            const angle = angles[Math.floor(Math.random() * angles.length)];
+            const previousAngle = aiLastAngles.get(d);
+            const availableAngles = angles.filter(
+              (candidate) => candidate !== previousAngle,
+            );
+            const angle =
+              availableAngles[Math.floor(Math.random() * availableAngles.length)];
+            aiLastAngles.set(d, angle);
+            const rejectedCandidates = aiRejectedCandidates.get(d) || [];
+            const avoidDescriptions = [
+              previousDescriptions(d),
+              ...rejectedCandidates,
+            ]
+              .filter(Boolean)
+              .join(" ");
             const prompt =
               "Write between 3 and 4 sentences in first person, past tense, for an on-the-job training journal. Do not reuse any sentence, opening words or closing phrase from the previous descriptions. Activities done today: " +
               checkedTasks.join(", ") +
               ". Hours rendered: " +
               hm(hours) +
-              ". Previous descriptions: " +
-              (previousDescriptions(d) || "none") +
+              ". Previous descriptions and rejected drafts to avoid: " +
+              (avoidDescriptions || "none") +
               ". Lean on this angle without inventing facts: " +
               angle +
               ".";
@@ -1706,7 +1721,7 @@
             const timer = setTimeout(() => {
               timedOut = true;
               controller.abort();
-            }, 15000);
+            }, 60000);
             try {
               const response = await fetch(
                 "https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -1765,7 +1780,7 @@
                 .match(/[^.!?]+[.!?]+(?:\s+|$)/g)
                 ?.map((sentence) => normalized(sentence))
                 .filter(Boolean) || [];
-              const priorSentences = (previousDescriptions(d) || "")
+              const priorSentences = avoidDescriptions
                 .match(/[^.!?]+[.!?]+(?:\s+|$)/g)
                 ?.map((sentence) => normalized(sentence))
                 .filter(Boolean) || [];
@@ -1773,8 +1788,10 @@
                 priorSentences.includes(sentence),
               ).length;
               if (resultSentences.length && identical > resultSentences.length / 2) {
-                aiMessage.textContent =
-                  "Too similar to an earlier day, press Write with AI again.";
+                const rejected = aiRejectedCandidates.get(d) || [];
+                rejected.push(cleaned);
+                aiRejectedCandidates.set(d, rejected.slice(-5));
+                setStatus("Too similar to an earlier day, press Write with AI again.");
                 finishRequest();
                 return;
               }
@@ -1794,6 +1811,7 @@
                   date: d,
                   text: cleaned,
                 });
+                aiRejectedCandidates.delete(d);
                 const currentArea = box.querySelector(
                   `.slot[data-date="${d}"] textarea`,
                 );
