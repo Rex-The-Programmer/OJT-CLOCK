@@ -1392,6 +1392,7 @@
   // ---- Documentation: photos, day labels, descriptions, Google Docs export ----
   let media = [],
     photoStore = null;
+  const aiMessages = new Map();
   const PHRASE = {
     "Tech Support": [
       "provided tech support",
@@ -1538,7 +1539,9 @@
   };
   const previousDescriptions = (d) =>
     media
-      .filter((m) => m.kind === "desc" && m.date !== d && typeof m.text === "string")
+      .filter(
+        (m) => m.kind === "desc" && m.date < d && typeof m.text === "string",
+      )
       .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
       .slice(0, 5)
       .map((m) => m.text)
@@ -1654,10 +1657,26 @@
           });
           aiButton.dataset.aiDesc = d;
           const aiMessage = make("p", { className: "mute", role: "status" });
+          aiMessage.textContent = aiMessages.get(d) || "";
           aiButton.onclick = async () => {
+            const initialText = area.value;
+            const setStatus = (text) => {
+              aiMessages.set(d, text);
+              const currentSlot = box.querySelector(
+                `.slot[data-date="${d}"]`,
+              );
+              const currentMessage = currentSlot?.querySelector(
+                '[role="status"]',
+              );
+              if (currentMessage) currentMessage.textContent = text;
+            };
             aiButton.disabled = true;
             aiButton.textContent = "Writing…";
-            aiMessage.textContent = "";
+            setStatus("");
+            const finishRequest = () => {
+              aiButton.disabled = false;
+              aiButton.textContent = "Write with AI";
+            };
             const checkedTasks = [...checks.querySelectorAll("input:checked")].map(
               (x) => x.value,
             );
@@ -1708,16 +1727,16 @@
               );
               if (!response.ok) {
                 clearTimeout(timer);
-                aiMessage.textContent =
+                setStatus(
                   [400, 401, 403].includes(response.status)
                     ? "Check your API key and model name in Settings."
                     : response.status === 404
                       ? "Model not found. Change the Model name in Settings."
                       : response.status === 429
                         ? "Too many requests. Wait a minute and try again."
-                        : `Request failed (${response.status}).`;
-                aiButton.disabled = false;
-                aiButton.textContent = "Write with AI";
+                        : `Request failed (${response.status}).`,
+                );
+                finishRequest();
                 return;
               }
               let data;
@@ -1726,9 +1745,8 @@
                 clearTimeout(timer);
               } catch (_) {
                 clearTimeout(timer);
-                aiMessage.textContent = "AI reply was not usable.";
-                aiButton.disabled = false;
-                aiButton.textContent = "Write with AI";
+                setStatus("AI reply was not usable.");
+                finishRequest();
                 return;
               }
               const parts = data?.candidates?.[0]?.content?.parts;
@@ -1737,10 +1755,8 @@
                 : "";
               const cleaned = cleanAiText(text);
               if (!cleaned) {
-                aiMessage.textContent =
-                  "AI reply was not 3 to 4 sentences.";
-                aiButton.disabled = false;
-                aiButton.textContent = "Write with AI";
+                setStatus("AI reply was not 3 to 4 sentences.");
+                finishRequest();
                 return;
               }
               const normalized = (value) =>
@@ -1759,8 +1775,17 @@
               if (resultSentences.length && identical > resultSentences.length / 2) {
                 aiMessage.textContent =
                   "Too similar to an earlier day, press Write with AI again.";
-                aiButton.disabled = false;
-                aiButton.textContent = "Write with AI";
+                finishRequest();
+                return;
+              }
+              const latestArea = box.querySelector(
+                `.slot[data-date="${d}"] textarea`,
+              );
+              if ((latestArea?.value ?? area.value) !== initialText) {
+                setStatus(
+                  "Your description changed while AI was writing. Your text was kept.",
+                );
+                finishRequest();
                 return;
               }
               try {
@@ -1769,19 +1794,20 @@
                   date: d,
                   text: cleaned,
                 });
-                aiMessage.textContent = "Description written.";
+                const currentArea = box.querySelector(
+                  `.slot[data-date="${d}"] textarea`,
+                );
+                if (currentArea) currentArea.value = cleaned;
+                setStatus("Description written.");
+                finishRequest();
               } catch (_) {
-                aiMessage.textContent = "Could not save AI description.";
-                aiButton.disabled = false;
-                aiButton.textContent = "Write with AI";
+                setStatus("Could not save AI description.");
+                finishRequest();
               }
             } catch (_) {
               clearTimeout(timer);
-              aiMessage.textContent = timedOut
-                ? "Request timed out."
-                : "Network error.";
-              aiButton.disabled = false;
-              aiButton.textContent = "Write with AI";
+              setStatus(timedOut ? "Request timed out." : "Network error.");
+              finishRequest();
             }
           };
           card.append(aiButton, aiMessage);
