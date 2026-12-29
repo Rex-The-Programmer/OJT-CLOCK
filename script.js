@@ -61,6 +61,7 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       },
     };
+  let lastWidgetSignature = "";
   const iso = (d) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const clockMinutes = (time) => {
@@ -224,11 +225,39 @@
           ? `Break in progress. Timer resumes in ${hms(pause / 60000)}.`
           : `Timed in at ${new Date(live.start).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" })}. On duty for ${hms((Date.now() - live.start) / 60000)}.`;
     updateEstimate();
+    publishWidgetSummary(left, $("eta").textContent);
     if (!busy) {
       $("clockIn").disabled = !!live;
       $("clockOut").disabled = !live;
     }
     $("discardTimer").hidden = !live;
+  }
+  function publishWidgetSummary(left, etaText) {
+    const minutes = Math.ceil(left),
+      remaining = `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`,
+      finish = etaText.startsWith("Estimated finish: ")
+        ? etaText.slice("Estimated finish: ".length).split(", based on ")[0]
+        : etaText === "You have completed your required hours."
+          ? "Completed"
+          : "Not available yet";
+    $("summaryRemaining").textContent = remaining;
+    $("summaryFinish").textContent = finish;
+    const signature = JSON.stringify({ remaining, finish }),
+      plugin = window.Capacitor?.Plugins?.OjtWidget;
+    if (!plugin?.updateSummary || signature === lastWidgetSignature) return;
+    lastWidgetSignature = signature;
+    plugin.updateSummary({ remaining, finish }).then(
+      () => {
+        $("widgetStatus").hidden = true;
+        $("widgetStatus").textContent = "";
+      },
+      () => {
+        lastWidgetSignature = "";
+        $("widgetStatus").hidden = false;
+        $("widgetStatus").textContent =
+          "Home-screen widget could not refresh. Reopen the app to retry.";
+      },
+    );
   }
   function updateEstimate() {
     const now = Date.now();

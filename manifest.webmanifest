@@ -1,0 +1,31 @@
+{
+  "id": "./index.html",
+  "name": "OJT Hours Counter",
+  "short_name": "OJT Clock",
+  "description": "Track your OJT hours and expected finish date.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17211f",
+  "theme_color": "#17211f",
+  "icons": [
+    {
+      "src": "./icons/ojt-clock-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/ojt-clock-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/ojt-clock.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

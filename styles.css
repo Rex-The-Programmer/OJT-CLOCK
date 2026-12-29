@@ -391,6 +391,33 @@ h2 {
 .overview-grid {
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
 }
+.summary-widget {
+  margin-bottom: 18px;
+}
+.summary-widget h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.summary-widget-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.summary-widget-values p {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
+.summary-widget-values span {
+  color: var(--mute);
+  font-size: 12px;
+}
+.summary-widget-values strong {
+  overflow-wrap: anywhere;
+  font-size: clamp(17px, 4vw, 22px);
+  font-variant-numeric: tabular-nums;
+}
 .time-grid {
   grid-template-columns: minmax(0, 1.1fr) minmax(310px, 0.9fr);
   align-items: start;

@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">OJT Clock</string>
+    <string name="title_activity_main">OJT Clock</string>
+    <string name="widget_name">OJT summary</string>
+    <string name="widget_description">Remaining OJT hours and expected finish date.</string>
+    <string name="package_name">com.ojtclock.mobile</string>
+    <string name="custom_url_scheme">com.ojtclock.mobile</string>
+</resources>

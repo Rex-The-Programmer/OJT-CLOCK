@@ -1,7 +1,28 @@
 # OJT Hours Counter
 
-OJT Hours Counter is a static, browser-based app. Attendance records and settings are saved in the browser's local storage and stay on that device and browser; they are not shared or synced online.
+OJT Hours Counter is a static web app with an installable mobile web app and Capacitor projects for Android and iOS. Attendance, settings, photos, and descriptions remain local to each device; there is no cloud sync.
 
-Open `index.html` in a browser to use the app.
+## Web app
 
-Use **Settings → Back up your data** to export a JSON backup containing saved records, settings, photos, day descriptions and task labels, and your journal form. Choose a backup file to validate and preview its contents before importing; importing replaces the data currently saved in that browser. Export a new backup at least every 7 days. The app also asks the browser to preserve its local data, but keep backups somewhere safe.
+Serve the repository over HTTPS (or localhost during development) and open `index.html`. Use the browser's **Install app** or **Add to Home Screen** action to install the mobile web app. The overview includes a compact summary of remaining hours and expected finish.
+
+## Android and iOS apps
+
+Requirements: Node.js 22+, npm, Android Studio/Android SDK for Android, and macOS with Xcode for iOS.
+
+```sh
+npm install
+npm run mobile:sync
+npm run android:open
+npm run ios:open
+```
+
+In Android Studio, build and run the `android` project. On macOS, open the iOS project and select the `App` target to run it. Before signing iOS builds, register the `group.com.ojtclock.mobile` App Group for the app and widget extension bundle identifiers.
+
+## Home-screen widgets
+
+The Android `OJT summary` widget and iOS `OJT summary` WidgetKit extension show remaining hours and expected finish. Add the widget from the device's home-screen widget picker. The app updates the widget's local snapshot while open; the widget does not receive attendance details, photos, descriptions, or the Gemini API key.
+
+## Data and backups
+
+Data is saved in the current browser or app container and does not sync between devices. In **Settings → Back up your data**, export a JSON backup containing saved records, settings, photos, day descriptions, task labels, and the journal form. Import replaces the data currently saved on that device. The Gemini API key is stored separately in local storage and is excluded from backups and the widget snapshot.
